@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(rustc --version 2>/dev/null; cargo --version 2>/dev/null; node --version 2>/dev/null; npm --version 2>/dev/null; ls /Users/a159/Projects/tellmenal/)",
+      "Bash(which rustc:*)",
+      "Bash(which node:*)",
+      "Bash(curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y 2>&1)",
+      "Bash(source \"$HOME/.cargo/env\" && rustc --version && cargo --version)",
+      "Bash(source \"$HOME/.cargo/env\" && cargo install create-tauri-app 2>&1 | tail -5)",
+      "Bash(export PATH=\"$HOME/.cargo/bin:$PATH\" && cargo install create-tauri-app 2>&1 | tail -5)",
+      "Bash(PATH=\"$HOME/.cargo/bin:$PATH\" cargo install create-tauri-app 2>&1)",
+      "Read(//Users/a159/Projects/**)",
+      "Bash(PATH=\"$HOME/.cargo/bin:$PATH\" cargo create-tauri-app tellmenal-temp --template react-ts --manager npm --yes)",
+      "Bash(cp -r /Users/a159/Projects/tellmenal-temp/* /Users/a159/Projects/tellmenal/ && cp -r /Users/a159/Projects/tellmenal-temp/.gitignore /Users/a159/Projects/tellmenal/ 2>/dev/null; rm -rf /Users/a159/Projects/tellmenal-temp)",
+      "Bash(npm install:*)",
+      "Bash(cd /Users/a159/Projects/tellmenal/src-tauri && PATH=\"$HOME/.cargo/bin:$PATH\" cargo build 2>&1)",
+      "Bash(lsof -ti:1420 | xargs kill -9 2>/dev/null; sleep 1; echo \"Port 1420 cleared\")"
+    ]
+  }
+}

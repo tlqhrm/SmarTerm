@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" style="height:100%">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SmarTerm</title>
+  </head>
+
+  <body style="height:100%;margin:0">
+    <script>
+      // Set background before React loads to prevent white flash
+      try {
+        var c = JSON.parse(localStorage.getItem('smarterm-config') || '{}');
+        var bg = {latte:'#eff1f5',frappe:'#303446',macchiato:'#24273a',mocha:'#1e1e2e'};
+        document.body.style.backgroundColor = bg[c.theme] || '#1e1e2e';
+      } catch(e) { document.body.style.backgroundColor = '#1e1e2e'; }
+    </script>
+    <div id="root" style="height:100%"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,110 @@
+export const en = {
+  // ── Context Menu ──────────────────────────────────────────────
+  "menu.splitRight": "Split Right",
+  "menu.splitDown": "Split Down",
+  "menu.broadcastAll": "Broadcast All",
+  "menu.closePane": "Close Pane",
+  "menu.newTab": "New Tab",
+  "menu.closeTab": "Close Tab",
+  "menu.find": "Find",
+  "menu.toggleSidebar": "Toggle Sidebar",
+  "menu.saveBookmark": "Save Bookmark",
+  "menu.clearTerminal": "Clear Terminal",
+  "menu.settings": "Settings",
+
+  // ── Settings ──────────────────────────────────────────────────
+  "settings.title": "Settings",
+  "settings.nav.appearance": "Appearance",
+  "settings.nav.font": "Font",
+  "settings.nav.general": "General",
+  "settings.theme": "Theme",
+  "settings.themeMocha": "Mocha (Dark)",
+  "settings.themeMacchiato": "Macchiato",
+  "settings.themeFrappe": "Frappé",
+  "settings.themeLatte": "Latte (Light)",
+  "settings.themeCustom": "Custom",
+  "settings.fontFamily": "Font Family",
+  "settings.recentFonts": "Recent",
+  "settings.allFonts": "All Fonts",
+  "settings.fontSearch": "Search fonts…",
+  "settings.fontsLoading": "Loading fonts…",
+  "settings.fontSize": "Font Size: {size}px",
+  "settings.lineHeight": "Line Height: {value}",
+  "settings.preview": "Preview",
+  "settings.reset": "Reset Defaults",
+  "settings.cancel": "Cancel",
+  "settings.save": "Apply",
+  "settings.language": "Language",
+  "settings.languageSystem": "System",
+  "settings.terminalColors": "Terminal Colors",
+  "settings.background": "Background",
+  "settings.foreground": "Text Color",
+  "settings.cursorColor": "Cursor Color",
+  "settings.selectionBg": "Selection Background",
+  "settings.useThemeDefaults": "Use Theme Defaults",
+
+  // ── Terminal ──────────────────────────────────────────────────
+  "terminal.processExited": "[Process exited]",
+
+  // ── Tab ───────────────────────────────────────────────────────
+  "tab.defaultTitle": "Tab {n}",
+
+  // ── Keybinding labels ─────────────────────────────────────────
+  "kb.newTab": "New Tab",
+  "kb.closeTab": "Close Tab",
+  "kb.tab": "Tab {n}",
+  "kb.splitHorizontal": "Split Horizontal",
+  "kb.splitVertical": "Split Vertical",
+  "kb.closePane": "Close Pane",
+  "kb.focusNextPane": "Focus Next Pane",
+  "kb.focusPrevPane": "Focus Prev Pane",
+  "kb.broadcastInput": "Broadcast Input",
+  "kb.openSettings": "Open Settings",
+  "kb.find": "Find",
+
+  // ── Search ──────────────────────────────────────────────────────
+  "search.placeholder": "Find\u2026",
+  "search.noResults": "No results",
+
+  // ── Sidebar ────────────────────────────────────────────────────
+  "sidebar.ssh": "SSH",
+  "sidebar.bookmarks": "Bookmarks",
+  "sidebar.history": "History",
+  "sidebar.empty.ssh": "No SSH connections saved",
+  "sidebar.empty.bookmarks": "No bookmarks saved",
+  "sidebar.empty.history": "No command history",
+  "kb.toggleSidebar": "Toggle Sidebar",
+
+  // ── SSH ────────────────────────────────────────────────────────
+  "ssh.detected": "SSH detected: {host}",
+  "ssh.save": "Save",
+  "ssh.dismiss": "Dismiss",
+  "ssh.neverAsk": "Don\u2019t ask",
+  "ssh.saveTitle": "Save SSH Connection",
+  "ssh.name": "Name",
+  "ssh.group": "Group",
+  "ssh.connect": "Connect",
+  "ssh.delete": "Delete",
+  "ssh.lastConnected": "Last: {time}",
+
+  // ── Bookmarks ──────────────────────────────────────────────────
+  "bookmark.saveTitle": "Save Session Bookmark",
+  "bookmark.name": "Bookmark Name",
+  "bookmark.save": "Save",
+  "bookmark.cancel": "Cancel",
+  "bookmark.restore": "Restore",
+  "bookmark.delete": "Delete",
+  "bookmark.overwrite": "Overwrite",
+  "bookmark.tabs": "{n} tabs",
+  "bookmark.created": "Created: {time}",
+  "kb.saveBookmark": "Save Bookmark",
+  "kb.clearTerminal": "Clear Terminal",
+  "kb.commandSearch": "Command Search",
+
+  // ── History ──────────────────────────────────────────────────────
+  "history.recent": "Recent",
+  "history.top": "Top",
+  "history.clear": "Clear History",
+  "history.lastUsed": "Last: {time}",
+  "history.searchPlaceholder": "Search commands\u2026",
+} as const;

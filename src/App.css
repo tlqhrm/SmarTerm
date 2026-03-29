@@ -1,0 +1,82 @@
+@import "tailwindcss" layer(utilities);
+
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1e1e2e;
+}
+
+/* Hide scrollbar on tab bar horizontal scroll */
+.tabbar-scroll::-webkit-scrollbar {
+  display: none;
+}
+.tabbar-scroll {
+  scrollbar-width: none;
+}
+
+/* Settings panel thin scrollbar (IntelliJ-style) */
+.settings-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.settings-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.settings-scroll::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.25);
+  border-radius: 3px;
+}
+.settings-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.45);
+}
+.settings-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.25) transparent;
+}
+
+/* Sidebar thin scrollbar */
+.sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.25);
+  border-radius: 3px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.45);
+}
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.25) transparent;
+}
+
+/* Keep xterm textarea in viewport for WebKit IME (Korean/Japanese/Chinese) */
+.xterm-helper-textarea {
+  left: 0px !important;
+  top: 0px !important;
+  width: 1em !important;
+  height: 1em !important;
+  opacity: 0 !important;
+  z-index: -10 !important;
+}
+
+/* InputBar animations */
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+@keyframes pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+.inputbar-cursor {
+  animation: blink 1s step-end infinite;
+}
+.inputbar-running {
+  animation: pulse 1.5s ease-in-out infinite;
+}
