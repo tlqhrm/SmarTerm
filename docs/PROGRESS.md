@@ -467,73 +467,142 @@ src/lib/
 - `npx tsc --noEmit` ✅
 - `npx vite build` ✅
 
-## 2026-03-29 — Warp 스타일 대화형 터미널 UI
+## 2026-03-29 — Warp 스타일 하단 고정 프롬프트
 
 ### 개요
-- 기존 iTerm 방식(상단부터 커서 내려감) → Warp 방식(하단 입력창 고정, 출력 위로 스크롤)
-- 패널별 InputBar 적용
+- 기존 iTerm 방식(상단부터 커서 내려감) → **Warp 방식(프롬프트가 화면 하단에 고정)**
+- 별도 InputBar 컴포넌트 없이, **xterm 자체가 입력 영역** — 셸 기능 100% 네이티브
 
-### Display-Only InputBar
-- **`src/components/InputBar.tsx`** (신규): 하단 고정 입력 표시 바 (36px)
-  - CWD 경로 표시 (`~/` 축약), `$` 프롬프트
-  - inputText 실시간 표시 + 블링킹 커서 (CSS animation)
-  - isRunning: 노란 점 펄스 애니메이션
-  - palette + config.font 스타일 적용
-  - 키보드 이벤트 캡처 안 함 (표시 전용)
+### 핵심 구현: 패딩 + Clear 재패딩
+- **초기 패딩**: `term.open()` → `fitAddon.fit()` → `\n` × (rows-1) → 커서가 마지막 행으로
+  - PTY 출력보다 먼저 적용 (동기 vs 비동기) → 셸 프롬프트가 하단에 표시
+- **Clear 감지**: pty-output에서 `\x1b[2J` 감지 시 데이터 분할
+  - clear 부분 → xterm 렌더 → 패딩 재삽입 → 나머지(프롬프트) 출력
+  - `clear`, Ctrl+L, `reset` 후에도 프롬프트가 하단에 유지
+- **Cmd+K**: `term.clear()` (스크롤백 삭제) + `\x0c` (Ctrl+L → 셸 재출력 → 재패딩)
 
-### Terminal.tsx 변경
-- **PoolEntry 확장**: `inputDisplayRef`, `cursorPosRef`, `altScreenRef`, `runningRef` 추가
-- **React state**: `inputDisplay`, `inputCursorPos`, `isAltScreen`, `isRunning`
-- **writePty()**: 순수 Pass-through — 모든 키를 PTY로 직접 전송
-  - 쉘의 탭 완성, 히스토리(↑↓), Ctrl+A/E/K/W 등 네이티브 동작
-  - Enter 감지: xterm buffer에서 현재 입력 읽기 → 커맨드 기록/SSH 감지/running 상태
-  - **수동 readline 구현 없음** — 쉘 기능을 그대로 활용
-- **pty-output**: `term.write(data, callback)` 콜백에서 xterm buffer 동기화
-  - `term.buffer.active.getLine(cursorY).translateToString(true)` → 현재 라인 읽기
-  - `promptLength` (CWD 변경 시 cursorX 기록) 만큼 잘라서 입력 텍스트 추출
-  - `cursorX - promptLength` → 커서 위치 동기화
-  - Alt-screen 시퀀스 감지 (`\x1b[?1049h/l`)
-  - CWD 변경 시 `runningRef.current?.(false)` + promptLength 갱신
-- **JSX 레이아웃**: Overlay 방식 (absolute positioning)
-  - xterm: `position:absolute, inset:0` (전체 영역)
-  - InputBar: `position:absolute, bottom:0, z-index:5` (xterm 하단 위에 오버레이)
-  - InputBar 영역 클릭 → imeInput focus (패널의 일부로 인식)
-  - Alt-screen 아닐 때: xterm 커서 숨김 (InputBar에 자체 커서)
-  - Alt-screen 시: InputBar 숨기고 xterm 전체 표시 + 커서 표시
+### InputBar 완전 제거
+- `src/components/InputBar.tsx` 삭제
+- Terminal.tsx에서 제거: InputBar import, StyledCell 타입, inputCells/inputCursorPos state
+- PoolEntry에서 제거: inputDisplayRef, cursorPosRef
+- syncInputBar() 함수 전체 제거
+- JSX: InputBar 오버레이 블록 제거 → xterm만 absolute inset:0
 
-### SplitPane.tsx
-- Terminal에 `cwd={panelCwdMap[node.panelId]}` prop 전달
+### xterm 커서 항상 표시
+- 기존: alt-screen일 때만 커서 (InputBar에 자체 커서 있었으므로)
+- 변경: 활성 패널이면 항상 `fakeXtermFocus()` → 네이티브 xterm 커서 표시
 
-### App.css
-- `@keyframes blink`: 커서 깜빡임 (1s step-end)
-- `@keyframes pulse`: 실행 중 표시 (1.5s ease-in-out)
+### App.css 정리
+- InputBar 전용 애니메이션 제거: `@keyframes blink`, `@keyframes pulse`, `.inputbar-cursor`, `.inputbar-running`
 
 ### 데이터 흐름
 ```
-키 입력 → imeInput(hidden) → writePty() → sendToPty(data)
-  ├→ invoke("pty_write") → Rust PTY → Shell (모든 키 직접 전달)
-  └→ Enter 감지 시: xterm buffer에서 입력 읽기 → commandExecRef, SSH, running
+시작: term.open() → fit() → \n×(rows-1) → PTY 프롬프트 → 하단 표시
 
-Shell 출력 → pty-output 이벤트
-  ├→ term.write(data, callback)
-  │     └→ callback: xterm buffer 읽기 → InputBar 동기화
-  │         - getLine(cursorY).translateToString(true).slice(promptLength)
-  │         - cursorX - promptLength → 커서 위치
-  ├→ OSC 7 → CWD 갱신 → promptLength = cursorX → runningRef(false)
-  └→ Alt-screen 시퀀스 → altScreenRef → InputBar 토글
+입력: 키 입력 → imeInput → writePty() → sendToPty() → 셸 → xterm 직접 렌더
+
+실행: Enter → PTY → 출력 위로 스크롤 → 새 프롬프트 자연스럽게 하단
+
+Clear: clear/Ctrl+L → PTY → \x1b[2J 감지 → 패딩 삽입 → 프롬프트 하단
+
+Cmd+K: term.clear() + Ctrl+L → 셸 재출력 → \x1b[2J → 패딩 → 하단
 ```
 
 ### 변경 파일
 | 파일 | 변경 |
 |------|------|
-| `src/components/InputBar.tsx` | 신규 — 하단 입력 표시 바 |
-| `src/components/Terminal.tsx` | PoolEntry 확장, writePty/pty-output 연동, flex layout |
-| `src/components/SplitPane.tsx` | cwd prop 전달 |
-| `src/App.css` | blink/pulse 키프레임 |
+| `src/components/Terminal.tsx` | 패딩 추가, clear 재패딩, InputBar 코드 제거, 커서 항상 표시 |
+| `src/components/InputBar.tsx` | 삭제 |
+| `src/App.css` | InputBar 애니메이션 제거 |
 
 ### 빌드 검증
 - `npx tsc --noEmit` ✅
 - `npx vite build` ✅
+
+## 2026-03-29 — PTY 인터셉션 방식 + 입력 패널 분리
+
+### 개요
+- xterm overlay/clip-path 접근 폐기 → **PTY 출력 인터셉션** 방식 도입
+- 숨겨진 `promptTerm` (offscreen xterm)에서 프롬프트 모드 PTY 출력 처리
+- 메인 xterm은 명령어 출력만 수신, 입력 패널은 promptTerm 버퍼에서 렌더링
+
+### 핵심 구현
+- **promptTerm**: offscreen multi-row xterm (메인과 동일 cols/rows)
+- **PTY 라우팅**: `isAtPrompt` 플래그로 prompt/running 모드 전환
+  - 프롬프트 모드 → promptTerm으로 라우팅, renderInput() 호출
+  - 실행 모드 → 메인 xterm으로 라우팅
+- **OSC 7 경계**: 명령어 완료 시 OSC 7 → running→prompt 전환, promptTerm.reset()
+- **Enter 처리**: promptRawData를 메인 xterm에 리플레이 (히스토리용) → running 모드
+- **입력 패널**: chat-like 스타일 (surface0 배경, borderRadius, shadow, maxHeight 40vh)
+
+### Tab Completion 지원
+- promptTerm multi-row → 셸 completion 리스트 표시
+- `renderInput()`: promptTerm 버퍼 전체 스캔, completion 행 분리
+- `cell.isInverse()` 감지: 셸의 선택 항목 하이라이팅 (reverse video)
+- OSC 7 + isAtPrompt: 탭 완성 중 OSC 7 재수신 시 promptTerm 리셋 방지
+
+### Edge Case 수정
+- **baseY 오프셋 버그**: 긴 completion 리스트 → promptTerm 스크롤백 발생 시
+  `buf.baseY` 기반 절대 인덱스로 viewport 행 스캔 (기존: 0부터 스캔 → 잘못된 행 읽음)
+- **Multi-line 프롬프트 오분류**: cursorRow 위 행(=프롬프트)을 completion으로 표시하던 버그
+  → cursorRow 아래 행만 completion으로 분류
+- **readInputFromBuffer**: `buf.cursorY` (viewport 상대) → `buf.baseY + buf.cursorY` (절대 인덱스) 수정
+- **Ctrl+C during prompt**: promptRawData 리플레이 + 모드 전환
+- **Clear screen (Ctrl+L) during prompt**: promptTerm 리셋 + 메인 xterm 재패딩
+
+### 변경 파일
+| 파일 | 변경 |
+|------|------|
+| `src/components/Terminal.tsx` | PTY 인터셉션, promptTerm, renderInput, edge case 수정 |
+| `src/App.css` | input-cursor 블링크, xterm-helper-textarea IME 위치 |
+
+### 빌드 검증
+- `npx tsc --noEmit` ✅
+- `npx vite build` ✅
+
+### Completion Dropdown 개선
+- **Single-column 드롭다운**: 셸 multi-column 출력 → 1열 리스트로 변환
+  - `contentMap[]` 기반 gap 감지 (2+ spaces = 항목 경계)
+  - Wide char, reverse video 처리
+  - Column-major 정렬 (startX → rowY) — 셸 원본 순서 유지
+- **Floating dropdown UI**: 채팅 패널 위에 별도 floating overlay
+  - `completionElRef` + `completionDropdownRef` 패턴 (pool-safe)
+  - `position: absolute; bottom: 100%` — 입력 패널 크기 변경 없이 위로 표시
+  - max-height 200px, overflow-y auto, thin scrollbar
+  - 입력 패널 maxHeight 40vh → 20vh (completion이 분리되었으므로)
+- **Mouse interaction**: 클릭으로 completion 항목 선택
+  - `data-text` attribute에 plain text 저장
+  - mousedown handler: partial word 계산 → backspace + full text 전송
+  - `e.preventDefault()` — imeInput 포커스 유지
+  - `.completion-item:hover` CSS 하이라이트
+- **상태 연동**: alt-screen, 스크롤 업, running 모드 시 dropdown 자동 숨김
+
+### Auto-Tab Completion (셸 자동 탭 완성)
+- **자동 반복 Tab**: 셸이 두 번 Tab 필요할 때 자동으로 두 번째 Tab 전송
+  - 100ms 타이머 — 첫 Tab 후 completion 없으면 자동 재전송
+  - 로딩 shimmer (`···` 펄스 애니메이션) 즉시 표시로 딜레이 체감 최소화
+- **BEL 감지 (`\x07`)**: 셸 beep 신호 인터셉트
+  - "Display all N possibilities?" 감지 → 자동 "y" 전송
+  - 모호한 BEL → 자동 Tab 재전송
+  - `autoTabRetries` 카운터로 무한 BEL→Tab 루프 방지 (max 3, "y" 후 99)
+- **UI 억제 (awaitingCompletionResponse)**:
+  - 자동 Tab/y 응답 대기 중 렌더링 억제 → "Display all" 텍스트 노출 방지
+  - `isDisplayAllLine()` 필터: "Display all N possibilities?" 행을 completion 항목에서 제외
+  - 커서가 "Display all" 행 위일 때 렌더링 억제
+- **"Display all" 후 2번째 항목 선택 버그 수정**:
+  - "y" 전송 후 `autoTabRetries = 99` → 추가 Tab 전송 방지
+- **스크롤 아웃 프롬프트 감지 (Case 2)**:
+  - 긴 completion 목록 → 원래 프롬프트가 viewport 밖으로 스크롤
+  - `cursorRowAbs - firstRow > 2` 조건으로 completion 데이터 영역 감지
+  - `aboveScanStart = firstRow`로 첫 행부터 completion 스캔
+
+### 상태 변수 (Auto-Tab)
+| 변수 | 역할 |
+|------|------|
+| `pendingTabTimer` | 100ms 자동 반복 Tab 타이머 |
+| `hadCompletionsSinceTab` | Tab 후 completion 도착 여부 |
+| `awaitingCompletionResponse` | 자동 Tab/y 응답 대기 중 (렌더링 억제) |
+| `autoTabRetries` | BEL→Tab 루프 방지 카운터 |
 
 ### 다음
 - [ ] AI 통합 (마지막)

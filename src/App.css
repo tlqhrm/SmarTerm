@@ -55,6 +55,52 @@ html, body, #root {
   scrollbar-color: rgba(128, 128, 128, 0.25) transparent;
 }
 
+/* Completion dropdown thin scrollbar */
+.completion-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.completion-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.completion-scroll::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.25);
+  border-radius: 2px;
+}
+.completion-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.45);
+}
+.completion-item:hover {
+  background: rgba(128, 128, 128, 0.15) !important;
+}
+@keyframes completion-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+.completion-loading {
+  animation: completion-pulse 0.8s ease-in-out infinite;
+  letter-spacing: 2px;
+  font-size: 14px;
+}
+
+/* Blinking cursor in the physically-separated input panel */
+@keyframes input-cursor-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.input-cursor {
+  position: relative;
+}
+.input-cursor::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  background: currentColor;
+  animation: input-cursor-blink 1s step-end infinite;
+}
+
 /* Keep xterm textarea in viewport for WebKit IME (Korean/Japanese/Chinese) */
 .xterm-helper-textarea {
   left: 0px !important;
@@ -63,20 +109,4 @@ html, body, #root {
   height: 1em !important;
   opacity: 0 !important;
   z-index: -10 !important;
-}
-
-/* InputBar animations */
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
-}
-@keyframes pulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
-}
-.inputbar-cursor {
-  animation: blink 1s step-end infinite;
-}
-.inputbar-running {
-  animation: pulse 1.5s ease-in-out infinite;
 }
