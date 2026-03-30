@@ -466,23 +466,24 @@ export default function Terminal({ tabId, panelId: _panelId, isActive, cwd: _cwd
         };
 
         // Detect completions above cursor.
-        // Case 1: "re-displayed prompt" — firstRow prefix matches cursorRowAbs prefix.
+        // Case 1: cursor row prefix matches original prompt (row 0) prefix.
         // Case 2: "Display all" response — original prompt scrolled out, many rows
         //         between firstRow and cursor that are completion data.
         let hasAboveCompletions = false;
         let aboveScanStart = firstRow + 1; // default: skip firstRow (original prompt)
         if (cursorRowAbs > firstRow + 1 && promptLength > 0) {
-          const firstLine = buf.getLine(firstRow);
           const cursorLine = buf.getLine(cursorRowAbs);
-          if (firstLine && cursorLine) {
-            const firstPfx = firstLine.translateToString(true, 0, promptLength).trimEnd();
+          // Use absolute row 0 (original prompt) for prefix comparison —
+          // firstRow may point to completion data when prompt scrolled out of viewport
+          const row0 = buf.getLine(0);
+          if (cursorLine && row0) {
+            const row0Pfx = row0.translateToString(true, 0, promptLength).trimEnd();
             const cursorPfx = cursorLine.translateToString(true, 0, promptLength).trimEnd();
-            if (firstPfx === cursorPfx && firstPfx.length > 0) {
-              // Case 1: matching prompt prefix
+            if (row0Pfx === cursorPfx && row0Pfx.length > 0) {
+              // Case 1: cursor is on re-displayed prompt (matches row 0)
               hasAboveCompletions = true;
             } else if (cursorRowAbs - firstRow > 2) {
-              // Case 2: firstRow is NOT a prompt (completion data scrolled in)
-              // Many rows above cursor → treat as completion output
+              // Case 2: many rows above cursor → treat as completion output
               hasAboveCompletions = true;
               aboveScanStart = firstRow; // include firstRow (it's completion data)
             }
@@ -583,17 +584,39 @@ export default function Terminal({ tabId, panelId: _panelId, isActive, cwd: _cwd
         const completionItems = rawItems;
 
         // ── Render completion dropdown (floating, separate from input panel) ──
-        // Cancel pending auto-Tab if completions appeared
         if (completionItems.length > 0) {
+          console.log("[RENDER] completionItems:", completionItems.length, "→ dropdown immediate");
           hadCompletionsSinceTab = true;
-          awaitingCompletionResponse = false;
           if (pendingTabTimer) { clearTimeout(pendingTabTimer); pendingTabTimer = null; }
         }
 
-        // Suppress render while waiting for auto-Tab/y response (hide "Display all" text)
-        if (awaitingCompletionResponse && completionItems.length === 0) return;
-        // Also suppress if cursor is on "Display all" line (intermediate state)
-        if (awaitingCompletionResponse && isDisplayAllLine(cursorRowAbs)) return;
+        // Suppress input panel while pendingTabTimer active (Tab pressed, waiting for BEL/completions)
+        // Dropdown shimmer already visible — prevent raw PTY data from flashing in input panel
+        if (pendingTabTimer && completionItems.length === 0) {
+          console.log("[SUPPRESS] pendingTabTimer active, skip input panel");
+          return;
+        }
+
+        // Suppress render while waiting for auto-Tab/y response
+        // Use absolute row 0 for prompt prefix (original prompt may scroll out of viewport
+        // when completion list is long, making firstRow point to completion data instead)
+        const origPromptLine = buf.getLine(0);
+        const origPromptPfx = origPromptLine && promptLength > 0
+          ? origPromptLine.translateToString(true, 0, promptLength).trimEnd() : "";
+        if (awaitingCompletionResponse) {
+          if (completionItems.length === 0) { console.log("[SUPPRESS] awaiting, no items yet"); return; }
+          if (isDisplayAllLine(cursorRowAbs)) { console.log("[SUPPRESS] awaiting, on DisplayAll line"); return; }
+          // After "Display all" → "y": keep suppressing until re-displayed prompt detected
+          if (autoTabRetries >= 99) {
+            const cl = buf.getLine(cursorRowAbs);
+            const reDisplayed = cl && origPromptPfx.length > 0 &&
+              cl.translateToString(true, 0, promptLength).trimEnd() === origPromptPfx;
+            console.log("[SUPPRESS] autoTabRetries>=99, items:", completionItems.length, "reDisplayed:", reDisplayed);
+            if (!reDisplayed) return; // keep loading shimmer
+          }
+          console.log("[SUPPRESS] cleared → awaitingCompletionResponse = false");
+          awaitingCompletionResponse = false;
+        }
 
         const dropdown = completionElRef.current;
         if (dropdown) {
@@ -622,8 +645,19 @@ export default function Terminal({ tabId, panelId: _panelId, isActive, cwd: _cwd
         }
 
         // ── Render prompt/input lines ──
+        // Skip input panel update if completions loading but prompt not re-displayed yet
+        // (prevents raw completion text from briefly showing in the input panel)
+        // Uses origPromptPfx (absolute row 0) instead of firstRow (may be scrolled-out)
+        if (completionItems.length > 0 && cursorRowAbs > firstRow) {
+          const cl = buf.getLine(cursorRowAbs);
+          const cursorOnPrompt = cl && origPromptPfx.length > 0 &&
+            cl.translateToString(true, 0, promptLength).trimEnd() === origPromptPfx;
+          console.log("[GUARD] cursorOnPrompt:", cursorOnPrompt, "cursorRow:", cursorRowAbs, "firstRow:", firstRow);
+          if (!cursorOnPrompt) return; // dropdown already updated, keep previous input panel
+        }
         // When completions are above cursor (re-displayed prompt), only render cursor row
         const promptStart = hasAboveCompletions ? cursorRowAbs : firstRow;
+        console.log("[RENDER] inputPanel, promptStart:", promptStart, "hasAboveCompletions:", hasAboveCompletions);
         let html = "";
         for (let y = promptStart; y <= cursorRowAbs; y++) {
           if (y > promptStart) html += "\n";
@@ -760,9 +794,11 @@ export default function Terminal({ tabId, panelId: _panelId, isActive, cwd: _cwd
               dd.innerHTML = `<div style="display:inline-block;background:${palette.surface1};border:1px solid ${palette.surface2};border-radius:6px;padding:6px 14px;box-shadow:0 4px 12px rgba(0,0,0,0.3);"><span class="completion-loading" style="color:${palette.overlay1};">···</span></div>`;
               dd.style.display = "";
             }
+            console.log("[TAB] pressed, pendingTabTimer started (100ms)");
             pendingTabTimer = setTimeout(() => {
               pendingTabTimer = null;
               if (!hadCompletionsSinceTab && isAtPrompt && !isAltScreenValue) {
+                console.log("[TAB-TIMER] expired, hadCompletions:", hadCompletionsSinceTab, "→ sending 2nd Tab");
                 awaitingCompletionResponse = true;
                 autoTabRetries++;
                 sendToPty("\t");
@@ -955,6 +991,7 @@ export default function Terminal({ tabId, panelId: _panelId, isActive, cwd: _cwd
           // Track whether this chunk contains BEL (for post-write check)
           // Trigger on: pendingTabTimer active OR already awaiting auto-response
           const hasBel = data.includes("\x07") && (pendingTabTimer != null || awaitingCompletionResponse) && autoTabRetries < 3;
+          const belTimerWasActive = hasBel && pendingTabTimer != null;
           if (hasBel && pendingTabTimer) {
             clearTimeout(pendingTabTimer);
             pendingTabTimer = null;
@@ -993,6 +1030,7 @@ export default function Terminal({ tabId, panelId: _panelId, isActive, cwd: _cwd
               }
               // BEL after Tab: auto-respond to show completions
               if (hasBel && isAtPrompt && !isAltScreenValue) {
+                console.log("[BEL] detected, belTimerWasActive:", belTimerWasActive);
                 const buf2 = promptTerm.buffer.active;
                 let displayAllAsked = false;
                 for (let y = buf2.baseY; y < buf2.baseY + promptTerm.rows; y++) {
@@ -1003,13 +1041,17 @@ export default function Terminal({ tabId, panelId: _panelId, isActive, cwd: _cwd
                   }
                 }
                 awaitingCompletionResponse = true;
+                console.log("[BEL] displayAllAsked:", displayAllAsked, "belTimerWasActive:", belTimerWasActive);
                 if (displayAllAsked) {
-                  autoTabRetries = 99; // sent "y" — never auto-respond again
-                } else {
+                  autoTabRetries = 99;
+                  sendToPty("y");
+                } else if (belTimerWasActive) {
+                  // BEL arrived before timer → send Tab immediately (faster)
                   autoTabRetries++;
+                  sendToPty("\t");
                 }
-                sendToPty(displayAllAsked ? "y" : "\t");
-                return; // don't render — keep loading shimmer, suppress "Display all" text
+                // else: timer already sent Tab → ignore late BEL (prevent extra Tab)
+                return;
               }
               renderInput();
             });
