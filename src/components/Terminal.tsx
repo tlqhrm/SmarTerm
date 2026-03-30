@@ -785,23 +785,32 @@ export default function Terminal({ tabId, panelId: _panelId, isActive, cwd: _cwd
           if (seq === "\t" && isAtPrompt && !isAltScreenValue) {
             hadCompletionsSinceTab = false;
             autoTabRetries = 0;
+            awaitingCompletionResponse = false; // reset stale state from previous Tab cycle
             if (pendingTabTimer) clearTimeout(pendingTabTimer);
-            // Show loading shimmer immediately so user sees instant feedback
+            // Shimmer only if user has typed something (promptLength known & cursor past prompt)
+            const hasInput = promptLength > 0 && promptTerm.buffer.active.cursorX > promptLength;
             const dd = completionElRef.current;
-            if (dd && dd.style.display === "none") {
+            if (hasInput && dd && dd.style.display === "none") {
               const maxPad = Math.min(promptLength, Math.floor(promptTerm.cols * 0.4));
               dd.style.paddingLeft = `${maxPad}ch`;
               dd.innerHTML = `<div style="display:inline-block;background:${palette.surface1};border:1px solid ${palette.surface2};border-radius:6px;padding:6px 14px;box-shadow:0 4px 12px rgba(0,0,0,0.3);"><span class="completion-loading" style="color:${palette.overlay1};">···</span></div>`;
               dd.style.display = "";
             }
-            console.log("[TAB] pressed, pendingTabTimer started (100ms)");
             pendingTabTimer = setTimeout(() => {
               pendingTabTimer = null;
               if (!hadCompletionsSinceTab && isAtPrompt && !isAltScreenValue) {
-                console.log("[TAB-TIMER] expired, hadCompletions:", hadCompletionsSinceTab, "→ sending 2nd Tab");
                 awaitingCompletionResponse = true;
                 autoTabRetries++;
                 sendToPty("\t");
+                // No response after 200ms → clear state + shimmer
+                setTimeout(() => {
+                  if (awaitingCompletionResponse && !hadCompletionsSinceTab) {
+                    awaitingCompletionResponse = false;
+                    const dd = completionElRef.current;
+                    if (dd) { dd.innerHTML = ""; dd.style.display = "none"; }
+                    renderInput();
+                  }
+                }, 200);
               }
             }, 100);
           } else if (seq !== "\t") {
