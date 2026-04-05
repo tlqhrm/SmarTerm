@@ -36,6 +36,8 @@ pub fn spawn_pty(
     rows: u16,
     cols: u16,
     cwd: Option<String>,
+    shell: Option<String>,
+    env: Option<HashMap<String, String>>,
 ) -> Result<u32, String> {
     let tab_id = state.next_id.fetch_add(1, Ordering::Relaxed);
 
@@ -50,7 +52,7 @@ pub fn spawn_pty(
         })
         .map_err(|e| e.to_string())?;
 
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
+    let shell = shell.unwrap_or_else(|| std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string()));
 
     let mut cmd = CommandBuilder::new(&shell);
     cmd.arg("-l");
@@ -60,6 +62,12 @@ pub fn spawn_pty(
     let lang = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".to_string());
     cmd.env("LANG", &lang);
     cmd.env("LC_ALL", &lang);
+
+    if let Some(extra_env) = env {
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+    }
 
     let working_dir = cwd
         .map(std::path::PathBuf::from)

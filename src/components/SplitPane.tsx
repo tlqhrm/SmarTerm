@@ -2,8 +2,9 @@ import { useCallback, useRef, useState } from "react";
 import type { SplitNode } from "../lib/split-utils";
 import type { CatppuccinPalette } from "../lib/theme";
 import { useI18n, type Messages } from "../lib/i18n";
-import Terminal from "./Terminal";
+import Terminal, { getSelection, copySelection, pasteToTerm, selectAllTerm } from "./Terminal";
 import type { ParsedSSH } from "../lib/ssh";
+import type { GitStatus } from "../App";
 import PaneContextMenu, { type ContextMenuOption } from "./PaneContextMenu";
 
 // ── Path display helpers ────────────────────────────────────────
@@ -38,7 +39,7 @@ interface SplitPaneProps {
   onSetBroadcastTargets: (targets: string[]) => void;
   onSwapPanels: (fromPanelId: string, toPanelId: string) => void;
   onOpenSettings: () => void;
-  onSSHDetected?: (panelId: string, parsed: ParsedSSH) => void;
+  onSSHDetected?: (panelId: string, parsed: ParsedSSH, password?: string) => void;
   searchPanelId: string | null;
   onCloseSearch: () => void;
   onNewTab: () => void;
@@ -49,6 +50,7 @@ interface SplitPaneProps {
   onClearTerminal: (panelId: string) => void;
   sidebarOpen?: boolean;
   onCommandExecuted?: (panelId: string, command: string) => void;
+  panelGitMap?: Record<string, GitStatus | null>;
 }
 
 export default function SplitPane(props: SplitPaneProps) {
@@ -83,6 +85,7 @@ export default function SplitPane(props: SplitPaneProps) {
     onClearTerminal,
     sidebarOpen,
     onCommandExecuted,
+    panelGitMap,
   } = props;
 
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; panelId: string } | null>(null);
@@ -101,6 +104,7 @@ export default function SplitPane(props: SplitPaneProps) {
     const label = formatPanelLabel(cwd, panelIndex);
     const isBroadcasting = broadcastTargets.length > 0;
     const showBroadcast = isBroadcasting && (isActive || broadcastTargets.includes(node.panelId));
+    const gitStatus = panelGitMap?.[node.panelId];
 
     const startPanelDrag = (e: React.MouseEvent) => {
       if (e.button !== 0) return;
@@ -248,6 +252,39 @@ export default function SplitPane(props: SplitPaneProps) {
               >
                 {label.path}
               </span>
+              {gitStatus && (
+                <span style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: "auto", flexShrink: 0 }}>
+                  <span style={{
+                    fontSize: 10,
+                    color: gitStatus.is_detached ? palette.red : palette.green,
+                    fontWeight: 500,
+                  }}>
+                    {gitStatus.branch}
+                  </span>
+                  {(gitStatus.modified > 0 || gitStatus.untracked > 0) && (
+                    <span style={{
+                      fontSize: 9,
+                      color: palette.yellow,
+                      background: `${palette.yellow}20`,
+                      padding: "0 4px",
+                      borderRadius: 3,
+                    }}>
+                      {gitStatus.modified + gitStatus.untracked}M
+                    </span>
+                  )}
+                  {gitStatus.staged > 0 && (
+                    <span style={{
+                      fontSize: 9,
+                      color: palette.green,
+                      background: `${palette.green}20`,
+                      padding: "0 4px",
+                      borderRadius: 3,
+                    }}>
+                      {gitStatus.staged}S
+                    </span>
+                  )}
+                </span>
+              )}
             </div>
           )}
           <div style={{ flex: 1, position: "relative" }}>
@@ -260,7 +297,7 @@ export default function SplitPane(props: SplitPaneProps) {
               broadcastPtyIds={isActive ? broadcastPtyIds : []}
               onCwdChange={(cwd) => onCwdChange(node.panelId, cwd)}
               onTitleChange={(title) => onTitleChange(node.panelId, title)}
-              onSSHDetected={onSSHDetected ? (parsed) => onSSHDetected(node.panelId, parsed) : undefined}
+              onSSHDetected={onSSHDetected ? (parsed, password) => onSSHDetected(node.panelId, parsed, password) : undefined}
               onCommandExecuted={onCommandExecuted ? (cmd) => onCommandExecuted(node.panelId, cmd) : undefined}
               showSearch={searchPanelId === node.panelId}
               onCloseSearch={onCloseSearch}
@@ -275,6 +312,7 @@ export default function SplitPane(props: SplitPaneProps) {
             onClose={() => setCtxMenu(null)}
             options={buildContextMenuOptions({
               panelId: node.panelId,
+              ptyId: panelPtyMap[node.panelId],
               hasSplits,
               broadcastTargets,
               panelIndexMap,
@@ -323,6 +361,7 @@ export default function SplitPane(props: SplitPaneProps) {
 
 function buildContextMenuOptions(opts: {
   panelId: string;
+  ptyId: number;
   hasSplits: boolean;
   broadcastTargets: string[];
   panelIndexMap: Record<string, number>;
@@ -341,10 +380,12 @@ function buildContextMenuOptions(opts: {
   onClearTerminal: (panelId: string) => void;
 }): ContextMenuOption[] {
   const {
-    panelId, hasSplits, broadcastTargets, panelIndexMap, panelTitleMap, panelCwdMap, messages,
+    panelId, ptyId, hasSplits, broadcastTargets, panelIndexMap, panelTitleMap, panelCwdMap, messages,
     onSplit, onClosePane, onSetBroadcastTargets, onOpenSettings,
     onNewTab, onCloseTab, onFind, onToggleSidebar, onSaveBookmark, onClearTerminal,
   } = opts;
+
+  const hasSel = !!getSelection(ptyId);
 
   // All panels sorted by index
   const allPanels = Object.entries(panelIndexMap)
@@ -380,6 +421,10 @@ function buildContextMenuOptions(opts: {
   }
 
   return [
+    { label: messages["terminal.copy"] ?? "Copy", shortcut: "⌘C", action: () => copySelection(ptyId), disabled: !hasSel },
+    { label: messages["terminal.paste"] ?? "Paste", shortcut: "⌘V", action: () => pasteToTerm(ptyId) },
+    { label: messages["terminal.selectAll"] ?? "Select All", shortcut: "⌘A", action: () => selectAllTerm(ptyId) },
+    { label: "", action: () => {}, separator: true },
     { label: messages["menu.newTab"], shortcut: "⌘T", action: onNewTab },
     { label: messages["menu.closeTab"], action: onCloseTab, disabled: !hasSplits },
     { label: "", action: () => {}, separator: true },
@@ -395,7 +440,7 @@ function buildContextMenuOptions(opts: {
     { label: messages["menu.clearTerminal"], shortcut: "⌘K", action: () => onClearTerminal(panelId) },
     { label: "", action: () => {}, separator: true },
     { label: messages["menu.saveBookmark"], shortcut: "⌘⇧S", action: onSaveBookmark },
-    { label: messages["menu.toggleSidebar"], shortcut: "⇧ hold", action: onToggleSidebar },
+    { label: messages["menu.toggleSidebar"], shortcut: "⇧S", action: onToggleSidebar },
     { label: messages["menu.settings"], shortcut: "⌘,", action: onOpenSettings },
   ];
 }

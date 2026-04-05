@@ -11,6 +11,7 @@ export interface SSHConnection {
   memo?: string;
   lastConnected?: number;
   connectCount: number;
+  hasPassword?: boolean;
 }
 
 export interface ParsedSSH {
@@ -111,6 +112,38 @@ export function buildSSHCommand(conn: SSHConnection): string {
   if (conn.identityFile) cmd += ` -i ${conn.identityFile}`;
   cmd += conn.username ? ` ${conn.username}@${conn.host}` : ` ${conn.host}`;
   return cmd;
+}
+
+// ── SSH Tunnel types ────────────────────────────────────────
+
+export interface TunnelConfig {
+  id: string;
+  local_port: number;
+  remote_host: string;
+  remote_port: number;
+  ssh_host: string;
+  ssh_user?: string;
+  ssh_port?: number;
+  identity_file?: string;
+  active: boolean;
+  hasPassword?: boolean;
+}
+
+const TUNNEL_STORAGE_KEY = "smarterm-tunnels";
+
+export function loadTunnelConfigs(): TunnelConfig[] {
+  try {
+    const raw = localStorage.getItem(TUNNEL_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveTunnelConfigs(configs: TunnelConfig[]): void {
+  try {
+    localStorage.setItem(TUNNEL_STORAGE_KEY, JSON.stringify(configs));
+  } catch {}
 }
 
 // ── SSH error detection from terminal output ─────────────────

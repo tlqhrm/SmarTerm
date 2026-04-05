@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppConfig } from "../lib/config";
+import { useI18n } from "../lib/i18n";
+import type { Profile } from "../lib/profiles";
 
 export interface Tab {
   id: number;
@@ -12,19 +14,23 @@ interface TabBarProps {
   activeTabId: number | null;
   onSelect: (id: number) => void;
   onClose: (id: number) => void;
-  onNewTab: () => void;
+  onNewTab: (profileId?: string) => void;
   onRename: (id: number, title: string) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onOpenSettings: () => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  profiles: Profile[];
 }
 
-export default function TabBar({ tabs, activeTabId, onSelect, onClose, onNewTab, onRename, onReorder, onOpenSettings, sidebarOpen, onToggleSidebar }: TabBarProps) {
+export default function TabBar({ tabs, activeTabId, onSelect, onClose, onNewTab, onRename, onReorder, onOpenSettings, sidebarOpen, onToggleSidebar, profiles }: TabBarProps) {
   const { palette } = useAppConfig();
+  const { t } = useI18n();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editValue, setEditValue] = useState("");
   const [dragVisual, setDragVisual] = useState<{ fromIndex: number; toIndex: number } | null>(null);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const tabsContainerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
@@ -99,6 +105,18 @@ export default function TabBar({ tabs, activeTabId, onSelect, onClose, onNewTab,
       inputRef.current.select();
     }
   }, [editingId]);
+
+  // Close profile menu on outside click
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [profileMenuOpen]);
 
   const startEditing = (tab: Tab) => {
     setEditingId(tab.id);
@@ -375,28 +393,132 @@ export default function TabBar({ tabs, activeTabId, onSelect, onClose, onNewTab,
           })}
         </div>
 
-        {/* New tab button */}
+        {/* New tab button (with profile dropdown) */}
         <div
-          onClick={onNewTab}
-          onMouseEnter={(e) => {
-            (e.target as HTMLElement).style.color = palette.text;
-          }}
-          onMouseLeave={(e) => {
-            (e.target as HTMLElement).style.color = palette.overlay0;
-          }}
+          ref={profileMenuRef}
           style={{
             display: "flex",
             alignItems: "center",
-            justifyContent: "center",
-            width: 36,
-            color: palette.overlay0,
-            fontSize: 18,
-            cursor: "pointer",
             flexShrink: 0,
+            position: "relative",
             WebkitAppRegion: "no-drag",
           } as React.CSSProperties}
         >
-          +
+          <div
+            onClick={() => onNewTab()}
+            onContextMenu={(e) => {
+              if (profiles.length > 0) {
+                e.preventDefault();
+                setProfileMenuOpen((prev) => !prev);
+              }
+            }}
+            onMouseEnter={(e) => {
+              (e.currentTarget as HTMLElement).style.color = palette.text;
+            }}
+            onMouseLeave={(e) => {
+              (e.currentTarget as HTMLElement).style.color = palette.overlay0;
+            }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: profiles.length > 0 ? 28 : 36,
+              height: "100%",
+              color: palette.overlay0,
+              fontSize: 18,
+              cursor: "pointer",
+            }}
+          >
+            +
+          </div>
+          {profiles.length > 0 && (
+            <div
+              onClick={() => setProfileMenuOpen((prev) => !prev)}
+              onMouseEnter={(e) => {
+                (e.currentTarget as HTMLElement).style.color = palette.text;
+              }}
+              onMouseLeave={(e) => {
+                (e.currentTarget as HTMLElement).style.color = palette.overlay0;
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 14,
+                height: "100%",
+                color: palette.overlay0,
+                fontSize: 8,
+                cursor: "pointer",
+              }}
+            >
+              ▾
+            </div>
+          )}
+          {profileMenuOpen && profiles.length > 0 && (
+            <div
+              style={{
+                position: "absolute",
+                top: "100%",
+                left: 0,
+                zIndex: 100,
+                minWidth: 180,
+                borderRadius: 8,
+                border: `1px solid ${palette.surface1}`,
+                background: palette.surface0,
+                boxShadow: `0 8px 24px ${palette.crust}80`,
+                padding: "4px 0",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                onClick={() => { onNewTab(); setProfileMenuOpen(false); }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = `${palette.surface1}60`; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                style={{
+                  padding: "7px 12px",
+                  fontSize: 12,
+                  color: palette.text,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <span style={{ opacity: 0.5, fontSize: 10 }}>$</span>
+                {t("tabbar.defaultShell")}
+              </div>
+              <div style={{ height: 1, background: palette.surface1, margin: "2px 8px", opacity: 0.5 }} />
+              {profiles.map((p) => (
+                <div
+                  key={p.id}
+                  onClick={() => { onNewTab(p.id); setProfileMenuOpen(false); }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = `${palette.surface1}60`; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
+                  style={{
+                    padding: "7px 12px",
+                    fontSize: 12,
+                    color: palette.text,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <span style={{ opacity: 0.5, fontSize: 10 }}>
+                    {p.isDefault ? "★" : "○"}
+                  </span>
+                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {p.name}
+                  </span>
+                  {p.shell && (
+                    <span style={{ fontSize: 10, color: palette.subtext0, opacity: 0.6 }}>
+                      {p.shell.split("/").pop()}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Settings gear button */}

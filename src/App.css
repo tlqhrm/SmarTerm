@@ -17,88 +17,63 @@ html, body, #root {
   scrollbar-width: none;
 }
 
-/* Settings panel thin scrollbar (IntelliJ-style) */
-.settings-scroll::-webkit-scrollbar {
-  width: 6px;
+/* Scrollbar sizing — colors are injected dynamically via JS <style> tag */
+*::-webkit-scrollbar {
+  width: 6px !important;
+  height: 6px !important;
 }
-.settings-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.settings-scroll::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 128, 0.25);
-  border-radius: 3px;
-}
-.settings-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(128, 128, 128, 0.45);
-}
-.settings-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(128, 128, 128, 0.25) transparent;
-}
-
-/* Sidebar thin scrollbar */
+.thin-scroll::-webkit-scrollbar,
+.settings-scroll::-webkit-scrollbar,
 .sidebar-scroll::-webkit-scrollbar {
-  width: 6px;
-}
-.sidebar-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.sidebar-scroll::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 128, 0.25);
-  border-radius: 3px;
-}
-.sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(128, 128, 128, 0.45);
-}
-.sidebar-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(128, 128, 128, 0.25) transparent;
+  width: 5px !important;
+  height: 5px !important;
 }
 
-/* Completion dropdown thin scrollbar */
-.completion-scroll::-webkit-scrollbar {
-  width: 4px;
-}
-.completion-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.completion-scroll::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 128, 0.25);
-  border-radius: 2px;
-}
-.completion-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(128, 128, 128, 0.45);
-}
-.completion-item:hover {
-  background: rgba(128, 128, 128, 0.15) !important;
-}
-@keyframes completion-pulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
-}
-.completion-loading {
-  animation: completion-pulse 0.8s ease-in-out infinite;
-  letter-spacing: 2px;
-  font-size: 14px;
-}
-
-/* Blinking cursor in the physically-separated input panel */
-@keyframes input-cursor-blink {
-  0%, 49% { opacity: 1; }
-  50%, 100% { opacity: 0; }
-}
-.input-cursor {
+/* Command block mark — visual separator between command executions */
+.command-mark {
+  border-top: 1px solid rgba(128, 128, 128, 0.2);
   position: relative;
 }
-.input-cursor::after {
-  content: "";
+.command-mark-success {
+  border-top-color: rgba(166, 227, 161, 0.35);
+}
+.command-mark-error {
+  border-top-color: rgba(243, 139, 168, 0.45);
+}
+.command-mark::after {
+  content: attr(data-time);
   position: absolute;
-  left: 0;
-  top: 2px;
-  bottom: 2px;
-  width: 2px;
-  background: currentColor;
-  animation: input-cursor-blink 1s step-end infinite;
+  right: 8px;
+  top: -10px;
+  font-size: 10px;
+  color: rgba(128, 128, 128, 0.4);
+  pointer-events: none;
+}
+.command-mark-error::before {
+  content: attr(data-exit-code);
+  position: absolute;
+  right: 56px;
+  top: -11px;
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(243, 139, 168, 0.2);
+  color: rgba(243, 139, 168, 0.8);
+  pointer-events: none;
+}
+
+/* Process timer badge */
+.process-timer {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-family: monospace;
+  z-index: 20;
+  pointer-events: none;
+  transition: opacity 0.5s;
 }
 
 /* Keep xterm textarea in viewport for WebKit IME (Korean/Japanese/Chinese) */

@@ -15,7 +15,9 @@ export type Action =
   | "find"
   | "save-bookmark"
   | "clear-terminal"
-  | "command-search";
+  | "command-search"
+  | "command-palette"
+  | "toggle-ai";
 
 export interface KeyBinding {
   action: Action;
@@ -63,6 +65,12 @@ export const DEFAULT_KEYBINDINGS: KeyBinding[] = [
 
   // Command search
   { action: "command-search",   labelKey: "kb.commandSearch",   key: "y", meta: true },
+
+  // Command palette
+  { action: "command-palette",  labelKey: "kb.commandPalette",  key: "p", meta: true, shift: true },
+
+  // AI
+  { action: "toggle-ai",        labelKey: "kb.toggleAI",        key: "a", meta: true, shift: true },
 
   // Settings
   { action: "open-settings",    labelKey: "kb.openSettings",    key: ",", meta: true },

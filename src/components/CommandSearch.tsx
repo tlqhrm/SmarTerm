@@ -93,7 +93,7 @@ export default function CommandSearch({ palette, entries, onPaste, onClose }: Co
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={messages["history.searchPlaceholder"]}
+            placeholder={messages["commands.searchPlaceholder"]}
             style={{
               width: "100%",
               boxSizing: "border-box",
@@ -112,6 +112,7 @@ export default function CommandSearch({ palette, entries, onPaste, onClose }: Co
         {/* Results */}
         <div
           ref={listRef}
+          className="thin-scroll"
           style={{
             flex: 1,
             overflow: "auto",

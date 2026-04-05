@@ -7,7 +7,7 @@ import SplitPane from "./components/SplitPane";
 import Sidebar, { type SidebarSection } from "./components/Sidebar";
 import SSHToast from "./components/SSHToast";
 import BookmarkSaveDialog from "./components/BookmarkSaveDialog";
-import { disposeTerm, clearTerm } from "./components/Terminal";
+import { disposeTerm, clearTerm, setPendingSSHPassword } from "./components/Terminal";
 import {
   type SSHConnection,
   type ParsedSSH,
@@ -26,7 +26,7 @@ import {
   getPalette,
 } from "./lib/config";
 import { I18nContext, getMessages, resolveLocale } from "./lib/i18n";
-import { matchAction } from "./lib/keybindings";
+import { matchAction, type Action } from "./lib/keybindings";
 import {
   createLeaf,
   splitPanel,
@@ -47,11 +47,50 @@ import {
 } from "./lib/bookmarks";
 import {
   type HistoryEntry,
+  type PinnedCommand,
   loadHistory,
   addEntry as addHistoryEntry,
   saveHistory,
+  loadPinnedCommands,
+  addPinnedCommand,
+  removePinnedCommand,
 } from "./lib/history";
+import {
+  type DirBookmark,
+  loadDirBookmarks,
+  saveDirBookmarks,
+  generateDirBookmarkId,
+  getBasename,
+} from "./lib/dir-bookmarks";
+import {
+  type DirVisit,
+  loadDirHistory,
+  saveDirHistory,
+  recordDirVisit,
+} from "./lib/dir-history";
 import CommandSearch from "./components/CommandSearch";
+import CommandPalette from "./components/CommandPalette";
+import SnippetDialog from "./components/SnippetDialog";
+import {
+  type Snippet,
+  loadSnippets,
+  saveSnippets,
+  generateSnippetId,
+} from "./lib/snippets";
+import {
+  type Profile,
+  loadProfiles,
+} from "./lib/profiles";
+import AIPanel from "./components/AIPanel";
+
+// ── Git Status ──────────────────────────────────────────────────
+export interface GitStatus {
+  branch: string;
+  is_detached: boolean;
+  modified: number;
+  staged: number;
+  untracked: number;
+}
 
 // ── Tab type (extended with layout) ─────────────────────────────
 export interface Tab {
@@ -268,7 +307,7 @@ function App() {
       const raw = localStorage.getItem("smarterm-sidebar");
       if (raw) {
         const s = JSON.parse(raw).section;
-        if (["ssh", "bookmarks", "history"].includes(s)) return s;
+        if (["ssh", "bookmarks", "dirs", "history"].includes(s)) return s;
       }
     } catch {}
     return "ssh";
@@ -282,15 +321,15 @@ function App() {
 
   // ── SSH state ──────────────────────────────────────────────────
   const [sshConnections, setSSHConnections] = useState<SSHConnection[]>(loadConnections);
-  const [sshToast, setSSHToast] = useState<ParsedSSH | null>(null);
+  const [sshToast, setSSHToast] = useState<{ parsed: ParsedSSH; password?: string } | null>(null);
 
-  const handleSSHDetected = useCallback((_panelId: string, parsed: ParsedSSH) => {
+  const handleSSHDetected = useCallback((_panelId: string, parsed: ParsedSSH, password?: string) => {
     if (getNoAskSSH()) return;
     if (findExisting(sshConnections, parsed)) return;
-    setSSHToast(parsed);
+    setSSHToast({ parsed, password });
   }, [sshConnections]);
 
-  const handleSSHSave = useCallback((parsed: ParsedSSH, name: string, group: string) => {
+  const handleSSHSave = useCallback((parsed: ParsedSSH, name: string, group: string, savePassword?: string) => {
     const conn: SSHConnection = {
       id: generateId(),
       name,
@@ -301,11 +340,16 @@ function App() {
       group,
       connectCount: 1,
       lastConnected: Date.now(),
+      hasPassword: !!savePassword,
     };
     const updated = [...sshConnections, conn];
     setSSHConnections(updated);
     saveConnections(updated);
     setSSHToast(null);
+    if (savePassword) {
+      const account = `${parsed.username}@${parsed.host}:${parsed.port}`;
+      invoke("keychain_save", { account, password: savePassword }).catch(() => {});
+    }
   }, [sshConnections]);
 
   const handleSSHDelete = useCallback((id: string) => {
@@ -314,7 +358,39 @@ function App() {
     saveConnections(updated);
   }, [sshConnections]);
 
+  const handleSSHAdd = useCallback((conn: SSHConnection) => {
+    const updated = [...sshConnections, conn];
+    setSSHConnections(updated);
+    saveConnections(updated);
+  }, [sshConnections]);
+
   const palette = useMemo(() => getPalette(appConfig), [appConfig]);
+
+  // Inject scrollbar colors as a dynamic <style> tag (CSS variables don't work in WebKit scrollbar pseudo-elements)
+  useEffect(() => {
+    const mix = (a: string, b: string, t: number) => {
+      const p = (s: string, i: number) => parseInt(s.slice(i, i + 2), 16);
+      const r = Math.round(p(a, 1) * t + p(b, 1) * (1 - t));
+      const g = Math.round(p(a, 3) * t + p(b, 3) * (1 - t));
+      const bl = Math.round(p(a, 5) * t + p(b, 5) * (1 - t));
+      return `#${r.toString(16).padStart(2,"0")}${g.toString(16).padStart(2,"0")}${bl.toString(16).padStart(2,"0")}`;
+    };
+    const thumb = mix(palette.blue, palette.surface1, 0.25);
+    const thumbHover = mix(palette.blue, palette.surface2, 0.45);
+    const id = "smarterm-scrollbar-theme";
+    let style = document.getElementById(id) as HTMLStyleElement | null;
+    if (!style) {
+      style = document.createElement("style");
+      style.id = id;
+      document.head.appendChild(style);
+    }
+    style.textContent = `
+      *::-webkit-scrollbar-track { background: transparent !important; }
+      *::-webkit-scrollbar-thumb { background: ${thumb} !important; border-radius: 4px !important; }
+      *::-webkit-scrollbar-thumb:hover { background: ${thumbHover} !important; }
+    `;
+  }, [palette]);
+
   const i18nCtx = useMemo(() => ({
     locale: appConfig.locale,
     messages: getMessages(appConfig.locale),
@@ -322,20 +398,29 @@ function App() {
 
   const activeTab = state.tabs.find((t) => t.id === state.activeTabId) ?? null;
 
-  const handleSSHConnect = useCallback((command: string) => {
+  const handleSSHConnect = useCallback((command: string, conn?: SSHConnection) => {
     if (!activeTab) return;
     const ptyId = activeTab.panelPtyMap[activeTab.activePanelId];
     if (ptyId == null) return;
     invoke("pty_write", { tabId: ptyId, data: command });
+    if (conn?.hasPassword) {
+      const account = `${conn.username}@${conn.host}:${conn.port}`;
+      invoke<string | null>("keychain_get", { account }).then((pw) => {
+        if (pw) setPendingSSHPassword(ptyId, pw);
+      }).catch(() => {});
+    }
   }, [activeTab]);
 
   // ── Bookmark state ────────────────────────────────────────────
   const [bookmarks, setBookmarks] = useState<SessionBookmark[]>(loadBookmarks);
   const [showBookmarkDialog, setShowBookmarkDialog] = useState(false);
 
-  // ── History state ──────────────────────────────────────────────
+  // ── History / Commands state ───────────────────────────────────
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>(loadHistory);
+  const [pinnedCommands, setPinnedCommands] = useState<PinnedCommand[]>(loadPinnedCommands);
   const [showCommandSearch, setShowCommandSearch] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showAIPanel, setShowAIPanel] = useState(false);
 
   const handleSaveBookmark = useCallback((name: string) => {
     if (state.tabs.length === 0) return;
@@ -443,6 +528,68 @@ function App() {
     }
   }, [bookmarks, state.tabs]);
 
+  // ── Git status tracking ─────────────────────────────────────────
+  const [panelGitMap, setPanelGitMap] = useState<Record<string, GitStatus | null>>({});
+  const gitCacheRef = useRef<Record<string, { status: GitStatus | null; ts: number }>>({});
+
+  const fetchGitStatus = useCallback((panelId: string, cwd: string) => {
+    const now = Date.now();
+    const cached = gitCacheRef.current[cwd];
+    if (cached && now - cached.ts < 5000) {
+      setPanelGitMap((prev) => ({ ...prev, [panelId]: cached.status }));
+      return;
+    }
+    invoke<GitStatus | null>("git_status", { cwd }).then((status) => {
+      gitCacheRef.current[cwd] = { status: status ?? null, ts: Date.now() };
+      setPanelGitMap((prev) => ({ ...prev, [panelId]: status ?? null }));
+    }).catch(() => {
+      setPanelGitMap((prev) => ({ ...prev, [panelId]: null }));
+    });
+  }, []);
+
+  // ── Directory Bookmark state & handlers ─────────────────────────
+  const [dirBookmarks, setDirBookmarks] = useState<DirBookmark[]>(loadDirBookmarks);
+  const [dirVisits, setDirVisits] = useState<DirVisit[]>(loadDirHistory);
+  const currentCwd = activeTab ? activeTab.panelCwdMap[activeTab.activePanelId] : undefined;
+
+  const handleDirBookmarkAdd = useCallback((path: string) => {
+    setDirBookmarks((prev) => {
+      if (prev.some((b) => b.path === path)) return prev;
+      const updated = [...prev, {
+        id: generateDirBookmarkId(),
+        name: getBasename(path),
+        path,
+        createdAt: Date.now(),
+      }];
+      saveDirBookmarks(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleDirBookmarkDelete = useCallback((id: string) => {
+    setDirBookmarks((prev) => {
+      const updated = prev.filter((b) => b.id !== id);
+      saveDirBookmarks(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleDirBookmarkRename = useCallback((id: string, name: string) => {
+    setDirBookmarks((prev) => {
+      const updated = prev.map((b) => b.id === id ? { ...b, name } : b);
+      saveDirBookmarks(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleDirBookmarkNavigate = useCallback((path: string) => {
+    if (!activeTab) return;
+    const ptyId = activeTab.panelPtyMap[activeTab.activePanelId];
+    if (ptyId == null) return;
+    const escaped = `'${path.replace(/'/g, "'\\''")}'`;
+    invoke("pty_write", { tabId: ptyId, data: `cd ${escaped}\r` });
+  }, [activeTab]);
+
   // ── History handlers ────────────────────────────────────────────
   const handleCommandExecuted = useCallback((_panelId: string, command: string) => {
     const tab = state.tabs.find((t) => t.id === state.activeTabId);
@@ -462,6 +609,53 @@ function App() {
     saveHistory([]);
   }, []);
 
+  const handlePinCommand = useCallback((command: string) => {
+    setPinnedCommands((prev) => addPinnedCommand(prev, command));
+  }, []);
+
+  const handleUnpinCommand = useCallback((id: string) => {
+    setPinnedCommands((prev) => removePinnedCommand(prev, id));
+  }, []);
+
+  // ── Profile state ────────────────────────────────────────────
+  const [profileList, setProfileList] = useState<Profile[]>(loadProfiles);
+
+  // ── Snippet state & handlers ──────────────────────────────────
+  const [snippetList, setSnippetList] = useState<Snippet[]>(loadSnippets);
+  const [snippetDialog, setSnippetDialog] = useState<{ mode: "new" } | { mode: "fill"; snippet: Snippet } | null>(null);
+
+  const handleSnippetSave = useCallback((name: string, template: string) => {
+    const snip: Snippet = {
+      id: generateSnippetId(),
+      name,
+      template,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    setSnippetList((prev) => {
+      const updated = [...prev, snip];
+      saveSnippets(updated);
+      return updated;
+    });
+    setSnippetDialog(null);
+  }, []);
+
+  const handleSnippetDelete = useCallback((id: string) => {
+    setSnippetList((prev) => {
+      const updated = prev.filter((s) => s.id !== id);
+      saveSnippets(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleSnippetPaste = useCallback((expanded: string) => {
+    if (!activeTab) return;
+    const ptyId = activeTab.panelPtyMap[activeTab.activePanelId];
+    if (ptyId == null) return;
+    invoke("pty_write", { tabId: ptyId, data: expanded });
+    setSnippetDialog(null);
+  }, [activeTab]);
+
   // ── Config context value ──────────────────────────────────────
   const configCtx = useMemo(
     () => ({
@@ -476,14 +670,18 @@ function App() {
   );
 
   // ── Tab creation ──────────────────────────────────────────────
-  const createTab = useCallback(async () => {
+  const createTab = useCallback(async (profileId?: string) => {
     try {
-      const ptyId: number = await invoke("pty_spawn", { rows: 24, cols: 80 });
+      const profile = profileId ? profileList.find((p) => p.id === profileId) : undefined;
+      const spawnArgs: Record<string, unknown> = { rows: 24, cols: 80 };
+      if (profile?.cwd) spawnArgs.cwd = profile.cwd;
+      if (profile?.shell) spawnArgs.shell = profile.shell;
+      if (profile?.env) spawnArgs.env = profile.env;
+      const ptyId: number = await invoke("pty_spawn", spawnArgs);
       tabCountRef.current += 1;
       const leaf = createLeaf();
       const msg = getMessages(appConfig.locale);
-      let title = msg["tab.defaultTitle"];
-      title = title.replace("{n}", String(tabCountRef.current));
+      let title = profile?.name || msg["tab.defaultTitle"].replace("{n}", String(tabCountRef.current));
       const tab: Tab = {
         id: ptyId,
         title,
@@ -499,7 +697,7 @@ function App() {
     } catch (err) {
       console.error("Failed to create tab:", err);
     }
-  }, [appConfig.locale]);
+  }, [appConfig.locale, profileList]);
 
   // ── Tab close (closes all PTYs in the tab) ────────────────────
   const closeTab = useCallback(async (tabId: number) => {
@@ -550,10 +748,66 @@ function App() {
     invoke("open_settings").catch(console.error);
   }, []);
 
+  // ── Palette action handler ─────────────────────────────────────
+  const handlePaletteAction = useCallback((action: Action) => {
+    switch (action) {
+      case "new-tab": createTab(); break;
+      case "split-horizontal":
+        if (activeTab) splitPane(activeTab.id, activeTab.activePanelId, "row");
+        break;
+      case "split-vertical":
+        if (activeTab) splitPane(activeTab.id, activeTab.activePanelId, "column");
+        break;
+      case "close-pane":
+        if (activeTab) closePane(activeTab.id, activeTab.activePanelId);
+        break;
+      case "focus-next-pane":
+        if (activeTab) dispatch({ type: "FOCUS_ADJACENT_PANE", tabId: activeTab.id, direction: "next" });
+        break;
+      case "focus-prev-pane":
+        if (activeTab) dispatch({ type: "FOCUS_ADJACENT_PANE", tabId: activeTab.id, direction: "prev" });
+        break;
+      case "toggle-broadcast":
+        if (activeTab) {
+          const others = getAllPanelIds(activeTab.layout).filter((id) => id !== activeTab.activePanelId);
+          const isAllOn = others.length > 0 && others.every((id) => activeTab.broadcastTargets.includes(id));
+          dispatch({ type: "SET_BROADCAST_TARGETS", tabId: activeTab.id, targets: isAllOn ? [] : others });
+        }
+        break;
+      case "find":
+        if (activeTab) {
+          if (activeTab.searchPanelId === activeTab.activePanelId) {
+            dispatch({ type: "CLOSE_SEARCH", tabId: activeTab.id });
+          } else {
+            dispatch({ type: "OPEN_SEARCH", tabId: activeTab.id, panelId: activeTab.activePanelId });
+          }
+        }
+        break;
+      case "save-bookmark": setShowBookmarkDialog(true); break;
+      case "command-search": setShowCommandSearch((prev) => !prev); break;
+      case "clear-terminal":
+        if (activeTab) {
+          const ptyId = activeTab.panelPtyMap[activeTab.activePanelId];
+          if (ptyId != null) clearTerm(ptyId);
+        }
+        break;
+      case "open-settings": invoke("open_settings").catch(console.error); break;
+      case "toggle-ai": setShowAIPanel((prev) => !prev); break;
+    }
+  }, [activeTab, createTab, splitPane, closePane]);
+
   // ── Listen for config changes from settings window ─────────
   useEffect(() => {
     const unlisten = listen<AppConfig>("config-changed", (event) => {
       setAppConfig(event.payload);
+    });
+    return () => { unlisten.then((fn) => fn()); };
+  }, []);
+
+  // ── Listen for profile changes from settings window ─────────
+  useEffect(() => {
+    const unlisten = listen<Profile[]>("profiles-changed", (event) => {
+      setProfileList(event.payload);
     });
     return () => { unlisten.then((fn) => fn()); };
   }, []);
@@ -721,6 +975,9 @@ function App() {
         case "command-search":
           setShowCommandSearch((prev) => !prev);
           break;
+        case "command-palette":
+          setShowCommandPalette((prev) => !prev);
+          break;
         case "clear-terminal":
           if (activeTab) {
             const ptyId = activeTab.panelPtyMap[activeTab.activePanelId];
@@ -730,6 +987,9 @@ function App() {
         case "open-settings":
           invoke("open_settings").catch(console.error);
           break;
+        case "toggle-ai":
+          setShowAIPanel((prev) => !prev);
+          break;
       }
     };
 
@@ -737,43 +997,20 @@ function App() {
     return () => window.removeEventListener("keydown", handler, true);
   }, [state.activeTabId, state.tabs, activeTab, createTab, closeTab, splitPane, closePane]);
 
-  // ── Shift long-press (1s) to toggle sidebar ───────────────────
+  // ── Shift+S to toggle sidebar ───────────────────────────────
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
     const onDown = (e: KeyboardEvent) => {
-      if (e.key !== "Shift" || e.repeat) return;
-      timer = setTimeout(() => {
+      if (e.shiftKey && e.key === "S" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
         setSidebarOpen((prev: boolean) => {
           const next = !prev;
           setSidebarFocused(next);
           return next;
         });
-      }, 1000);
-    };
-
-    const onUp = (e: KeyboardEvent) => {
-      if (e.key !== "Shift") return;
-      if (timer) { clearTimeout(timer); timer = null; }
-    };
-
-    // Cancel if any other key is pressed while Shift is held
-    const onOther = (e: KeyboardEvent) => {
-      if (e.key !== "Shift" && timer) {
-        clearTimeout(timer);
-        timer = null;
       }
     };
-
     window.addEventListener("keydown", onDown);
-    window.addEventListener("keyup", onUp);
-    window.addEventListener("keydown", onOther);
-    return () => {
-      if (timer) clearTimeout(timer);
-      window.removeEventListener("keydown", onDown);
-      window.removeEventListener("keyup", onUp);
-      window.removeEventListener("keydown", onOther);
-    };
+    return () => window.removeEventListener("keydown", onDown);
   }, []);
 
   return (
@@ -805,12 +1042,26 @@ function App() {
               return next;
             });
           }}
+          profiles={profileList}
         />
         <div style={{ flex: 1, display: "flex", position: "relative", overflow: "hidden" }}>
           <div
             style={{ flex: 1, position: "relative" }}
             onMouseDown={() => { if (sidebarFocused) setSidebarFocused(false); }}
           >
+          {/* Dim overlay when sidebar is open */}
+          <div
+            onClick={() => { if (sidebarOpen) { setSidebarOpen(false); setSidebarFocused(false); } }}
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "rgba(0,0,0,0.35)",
+              zIndex: 90,
+              opacity: sidebarOpen ? 1 : 0,
+              pointerEvents: sidebarOpen ? "auto" : "none",
+              transition: "opacity 0.15s ease-out",
+            }}
+          />
           {state.tabs.map((tab) => {
             const panelIds = getAllPanelIds(tab.layout);
             const panelIndexMap: Record<string, number> = {};
@@ -845,9 +1096,15 @@ function App() {
                   }
                   onSplit={(panelId, direction) => splitPane(tab.id, panelId, direction)}
                   onClosePane={(panelId) => closePane(tab.id, panelId)}
-                  onCwdChange={(panelId, cwd) =>
-                    dispatch({ type: "SET_PANEL_CWD", tabId: tab.id, panelId, cwd })
-                  }
+                  onCwdChange={(panelId, cwd) => {
+                    dispatch({ type: "SET_PANEL_CWD", tabId: tab.id, panelId, cwd });
+                    fetchGitStatus(panelId, cwd);
+                    setDirVisits((prev) => {
+                      const updated = recordDirVisit(prev, cwd);
+                      saveDirHistory(updated);
+                      return updated;
+                    });
+                  }}
                   onTitleChange={(panelId, title) =>
                     dispatch({ type: "SET_PANEL_TITLE", tabId: tab.id, panelId, title })
                   }
@@ -884,13 +1141,15 @@ function App() {
                   }}
                   sidebarOpen={sidebarOpen && sidebarFocused}
                   onCommandExecuted={handleCommandExecuted}
+                  panelGitMap={panelGitMap}
                 />
               </div>
             );
           })}
           {sshToast && (
             <SSHToast
-              parsed={sshToast}
+              parsed={sshToast.parsed}
+              password={sshToast.password}
               palette={palette}
               onSave={handleSSHSave}
               onDismiss={() => setSSHToast(null)}
@@ -908,13 +1167,28 @@ function App() {
             sshConnections={sshConnections}
             onSSHConnect={handleSSHConnect}
             onSSHDelete={handleSSHDelete}
+            onSSHAdd={handleSSHAdd}
             bookmarks={bookmarks}
             onBookmarkRestore={handleBookmarkRestore}
             onBookmarkDelete={handleBookmarkDelete}
             onBookmarkOverwrite={handleBookmarkOverwrite}
+            dirBookmarks={dirBookmarks}
+            dirVisits={dirVisits}
+            currentCwd={currentCwd}
+            onDirBookmarkNavigate={handleDirBookmarkNavigate}
+            onDirBookmarkAdd={handleDirBookmarkAdd}
+            onDirBookmarkDelete={handleDirBookmarkDelete}
+            onDirBookmarkRename={handleDirBookmarkRename}
             historyEntries={historyEntries}
+            pinnedCommands={pinnedCommands}
             onHistoryPaste={handleHistoryPaste}
             onHistoryClear={handleHistoryClear}
+            onPinCommand={handlePinCommand}
+            onUnpinCommand={handleUnpinCommand}
+            snippets={snippetList}
+            onSnippetUse={(snip) => setSnippetDialog({ mode: "fill", snippet: snip })}
+            onSnippetNew={() => setSnippetDialog({ mode: "new" })}
+            onSnippetDelete={handleSnippetDelete}
           />
           </div>
         </div>
@@ -931,6 +1205,39 @@ function App() {
             entries={historyEntries}
             onPaste={handleHistoryPaste}
             onClose={() => setShowCommandSearch(false)}
+          />
+        )}
+        {showCommandPalette && (
+          <CommandPalette
+            palette={palette}
+            entries={historyEntries}
+            sshConnections={sshConnections}
+            onAction={handlePaletteAction}
+            onPasteCommand={handleHistoryPaste}
+            onSSHConnect={handleSSHConnect}
+            onClose={() => setShowCommandPalette(false)}
+          />
+        )}
+        {snippetDialog && (
+          <SnippetDialog
+            palette={palette}
+            snippet={snippetDialog.mode === "fill" ? snippetDialog.snippet : undefined}
+            onSave={handleSnippetSave}
+            onPaste={handleSnippetPaste}
+            onCancel={() => setSnippetDialog(null)}
+          />
+        )}
+        {showAIPanel && (
+          <AIPanel
+            palette={palette}
+            onClose={() => setShowAIPanel(false)}
+            onInsert={(text) => {
+              if (!activeTab) return;
+              const ptyId = activeTab.panelPtyMap[activeTab.activePanelId];
+              if (ptyId != null) invoke("pty_write", { tabId: ptyId, data: text });
+            }}
+            cwd={currentCwd}
+            recentCommands={historyEntries.slice(0, 20).map((e) => e.command)}
           />
         )}
       </div>

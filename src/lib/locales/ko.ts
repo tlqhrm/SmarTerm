@@ -47,6 +47,10 @@ export const ko: Messages = {
 
   // ── Terminal ──────────────────────────────────────────────────
   "terminal.processExited": "[프로세스 종료]",
+  "terminal.copy": "복사",
+  "terminal.paste": "붙여넣기",
+  "terminal.selectAll": "전체 선택",
+  "terminal.clear": "화면 지우기",
 
   // ── Tab ───────────────────────────────────────────────────────
   "tab.defaultTitle": "탭 {n}",
@@ -70,11 +74,16 @@ export const ko: Messages = {
 
   // ── Sidebar ────────────────────────────────────────────────────
   "sidebar.ssh": "SSH",
-  "sidebar.bookmarks": "북마크",
-  "sidebar.history": "히스토리",
+  "sidebar.bookmarks": "워크스페이스",
+  "sidebar.dirs": "디렉토리",
+  "sidebar.commands": "커맨드",
   "sidebar.empty.ssh": "저장된 SSH 연결 없음",
-  "sidebar.empty.bookmarks": "저장된 북마크 없음",
-  "sidebar.empty.history": "명령어 히스토리 없음",
+  "sidebar.empty.bookmarks": "저장된 워크스페이스 없음",
+  "sidebar.empty.dirs": "저장된 디렉토리 북마크 없음",
+  "sidebar.empty.commands": "실행한 명령어 없음",
+  "sidebar.empty.pinnedCommands": "고정된 명령어 없음",
+  "dirBookmark.addCurrent": "현재 디렉토리 북마크",
+  "dirBookmark.alreadyBookmarked": "이미 북마크됨",
   "kb.toggleSidebar": "사이드바 토글",
 
   // ── SSH ────────────────────────────────────────────────────────
@@ -88,6 +97,25 @@ export const ko: Messages = {
   "ssh.connect": "연결",
   "ssh.delete": "삭제",
   "ssh.lastConnected": "마지막: {time}",
+  "ssh.add": "연결 추가",
+  "ssh.host": "호스트",
+  "ssh.port": "포트",
+  "ssh.username": "사용자명",
+  "ssh.identity": "인증키 파일",
+  "ssh.selectKeyDir": "키 디���토리 선택",
+  "ssh.noKeys": "이 디렉토리에 키가 없습니다",
+  "ssh.newGroup": "+ 새 그룹",
+  "ssh.newGroupName": "그룹 이름",
+  "ssh.test": "테스트",
+  "ssh.testing": "테스트 중...",
+  "ssh.testOk": "연결 성공",
+  "ssh.testFail": "연결 실패",
+  "ssh.savePassword": "키체인에 비밀번호 저장",
+  "ssh.passwordSaved": "\u{1F512} 비밀번호 저장됨",
+  "ssh.autoLogin": "자동 로그인",
+  "ssh.authPassword": "비밀번호",
+  "ssh.authKey": "인증키",
+  "ssh.password": "비밀번호",
 
   // ── Bookmarks ──────────────────────────────────────────────────
   "bookmark.saveTitle": "세션 북마크 저장",
@@ -103,10 +131,90 @@ export const ko: Messages = {
   "kb.clearTerminal": "터미널 지우기",
   "kb.commandSearch": "명령어 검색",
 
-  // ── History ──────────────────────────────────────────────────────
-  "history.recent": "최근",
-  "history.top": "자주 사용",
-  "history.clear": "히스토리 삭제",
-  "history.lastUsed": "마지막: {time}",
-  "history.searchPlaceholder": "명령어 검색\u2026",
+  // ── Commands ──────────────────────────────────────────────────────
+  "commands.pinned": "고정",
+  "commands.frecent": "자주",
+  "commands.recent": "최근",
+  "commands.clear": "히스토리 삭제",
+  "commands.lastUsed": "마지막: {time}",
+  "commands.count": "{n}회",
+  "commands.searchPlaceholder": "명령어 검색\u2026",
+
+  // ── Dir History ──────────────────────────────────────────────────
+  "dirs.pinned": "고정",
+  "dirs.frecent": "자주",
+  "dirs.recent": "최근",
+  "dirs.visits": "{n}회",
+  "sidebar.empty.dirHistory": "방문한 디렉토리 없음",
+
+  // ── Notification ────────────────────────────────────────────────
+  "notification.commandCompleted": "명령 완료",
+  "notification.finishedIn": "{time} 소요",
+
+  // ── Command Palette ─────────────────────────────────────────────
+  "kb.commandPalette": "커맨드 팔레트",
+  "palette.actions": "액션",
+  "palette.recentCommands": "최근 명령어",
+  "palette.placeholder": "명령어 입력\u2026",
+
+  // ── Git Status ──────────────────────────────────────────────────
+  "git.clean": "클린",
+  "git.modified": "{n}개 수정됨",
+  "git.staged": "{n}개 스테이지됨",
+
+  // ── Snippets ────────────────────────────────────────────────────
+  "snippets.title": "스니펫",
+  "snippets.new": "새 스니펫",
+  "snippets.name": "스니펫 이름",
+  "snippets.template": "템플릿",
+  "snippets.variables": "변수",
+  "snippets.paste": "붙여넣기",
+  "snippets.empty": "저장된 스니펫 없음",
+
+  // ── Shell Integration ─────────────────────────────────────────
+  "settings.shellIntegration": "셸 통합",
+  "settings.shellIntegrationHelp": ".zshrc에 추가: precmd() { print -Pn \"\\e]133;D;$?\\a\" }",
+
+  // ── Profiles ──────────────────────────────────────────────────
+  "settings.nav.profiles": "프로필",
+  "profile.new": "새 프로필",
+  "profile.name": "프로필 이름",
+  "profile.shell": "셸",
+  "profile.cwd": "작업 디렉토리",
+  "profile.env": "환경 변수",
+  "profile.delete": "삭제",
+  "profile.default": "기본",
+  "profile.save": "저장",
+  "profile.empty": "설정된 프로필 없음",
+  "tabbar.newTabWithProfile": "프로필로 새 탭",
+  "tabbar.defaultShell": "기본 셸",
+
+  // ── SSH Tunnels ───────────────────────────────────────────────
+  "ssh.tunnels": "터널",
+  "ssh.addTunnel": "터널 추가",
+  "ssh.localPort": "로컬 포트",
+  "ssh.remoteHost": "원격 호스트",
+  "ssh.remotePort": "원격 포트",
+  "ssh.tunnelActive": "활성",
+  "ssh.tunnelStopped": "중지됨",
+  "ssh.stopTunnel": "중지",
+  "ssh.startTunnel": "시작",
+  "ssh.tunnelEmpty": "설정된 터널 없음",
+  "ssh.tunnelPassword": "비밀번호",
+  "ssh.tunnelPasswordHint": "키 인증 시 비워두세요",
+
+  // ── SFTP ���────────���────────────────────────────────────────────
+  "sftp.title": "원격 파일",
+  "sftp.empty": "연결을 선택하여 탐색",
+  "sftp.loading": "로딩 중\u2026",
+  "sftp.error": "연결 실패",
+  "sftp.parentDir": "상위 디렉토리",
+
+  // ── AI ───────────────────────────────────────────────────────
+  "ai.title": "AI 어시스턴트",
+  "ai.placeholder": "무엇이든 질문하세요\u2026",
+  "ai.insert": "삽입",
+  "ai.apiKey": "API 키",
+  "ai.model": "모델",
+  "kb.toggleAI": "AI 토글",
 } as const;

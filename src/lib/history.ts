@@ -97,3 +97,43 @@ export function pruneHistory(entries: HistoryEntry[], maxAge: number = 90 * 24 *
   }
   return pruned;
 }
+
+// ── Pinned Commands ──────────────────────────────────────────
+
+export interface PinnedCommand {
+  id: string;
+  command: string;
+  createdAt: number;
+}
+
+const PINNED_KEY = "smarterm-pinned-commands";
+
+export function loadPinnedCommands(): PinnedCommand[] {
+  try {
+    const raw = localStorage.getItem(PINNED_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePinnedCommands(pinned: PinnedCommand[]): void {
+  localStorage.setItem(PINNED_KEY, JSON.stringify(pinned));
+}
+
+export function addPinnedCommand(pinned: PinnedCommand[], command: string): PinnedCommand[] {
+  if (pinned.some((p) => p.command === command)) return pinned;
+  const updated = [...pinned, {
+    id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    command,
+    createdAt: Date.now(),
+  }];
+  savePinnedCommands(updated);
+  return updated;
+}
+
+export function removePinnedCommand(pinned: PinnedCommand[], id: string): PinnedCommand[] {
+  const updated = pinned.filter((p) => p.id !== id);
+  savePinnedCommands(updated);
+  return updated;
+}

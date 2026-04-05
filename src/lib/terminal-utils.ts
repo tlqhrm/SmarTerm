@@ -3,22 +3,13 @@ import type { Terminal as XTerm } from "@xterm/xterm";
 /** Map keyboard events to terminal escape sequences */
 export function mapKeyToSequence(
   e: KeyboardEvent,
-  term: XTerm
+  _term: XTerm
 ): string | null {
   const { ctrlKey, altKey, metaKey, shiftKey, key } = e;
 
   if (metaKey) {
-    if (key === "c") {
-      const sel = term.getSelection();
-      if (sel) {
-        navigator.clipboard.writeText(sel);
-        term.clearSelection();
-        return "";
-      }
-      return "\x03";
-    }
-    if (key === "v") return null;
-    if (key === "a") { term.selectAll(); return ""; }
+    // Cmd+C/V/Z handled in input-router, Cmd+A handled via menu event
+    if (key === "c" || key === "v" || key === "z" || key === "a") return null;
     return null;
   }
 

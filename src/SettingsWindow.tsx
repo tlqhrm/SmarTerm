@@ -53,7 +53,12 @@ export default function SettingsWindow() {
             boxSizing: "border-box",
           }}
         >
-          <SettingsModal onClose={handleClose} />
+          <SettingsModal
+            onClose={handleClose}
+            onProfilesChange={(profiles) => {
+              emit("profiles-changed", profiles);
+            }}
+          />
         </div>
       </AppConfigContext.Provider>
     </I18nContext.Provider>

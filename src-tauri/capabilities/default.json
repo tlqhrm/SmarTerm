@@ -10,6 +10,10 @@
     "core:event:allow-listen",
     "core:event:allow-emit",
     "core:window:allow-close",
-    "window-state:default"
+    "window-state:default",
+    "notification:default",
+    "dialog:default",
+    "clipboard-manager:allow-read-text",
+    "clipboard-manager:allow-write-text"
   ]
 }

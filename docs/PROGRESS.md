@@ -604,5 +604,479 @@ Cmd+K: term.clear() + Ctrl+L → 셸 재출력 → \x1b[2J → 패딩 → 하단
 | `awaitingCompletionResponse` | 자동 Tab/y 응답 대기 중 (렌더링 억제) |
 | `autoTabRetries` | BEL→Tab 루프 방지 카운터 |
 
-### 다음
-- [ ] AI 통합 (마지막)
+## 2026-04-04 — 디렉토리 북마크 + 하이브리드 터미널 리팩토링
+
+### Part A: 디렉토리 북마크 ✅
+- **`src/lib/dir-bookmarks.ts`** (신규): DirBookmark 데이터 모델 + localStorage CRUD
+- **Sidebar.tsx**: "Dirs" (⌂) 섹션 추가 — DirBookmarksPanel 컴포넌트
+  - 현재 디렉토리 북마크 추가 버튼 (중복 비활성화)
+  - 클릭 → cd 이동, 더블클릭 → 인라인 이름 수정, 삭제 버튼
+- **App.tsx**: dirBookmarks 상태 + 4개 핸들러 (add/delete/rename/navigate)
+- **i18n**: 4키 추가 (sidebar.dirs, sidebar.empty.dirs, dirBookmark.addCurrent, dirBookmark.alreadyBookmarked)
+
+### Part B: 하이브리드 터미널 — promptTerm 제거 ✅
+- **문제**: 숨겨진 offscreen xterm 인스턴스(`promptTerm`)를 PTY 파서로 사용
+  - xterm.js는 전체 화면 에뮬레이터이지 PTY 파서가 아님
+  - 타이밍 이슈, 렌더 억제 가드 6개+, 복잡한 셀 접근 API
+- **해결**: 커스텀 ANSI 파서(`AnsiBuffer`)로 교체
+  - `src/lib/ansi-parser.ts` (신규, ~490줄): lightweight ANSI terminal buffer
+    - SGR 색상 (16/256/RGB), bold, italic, underline, inverse
+    - 커서 이동 (CUP, CUU/CUD/CUF/CUB, CHA, VPA)
+    - 지우기 (ED, EL), 문자 삽입/삭제 (ICH, DCH), 행 삽입/삭제 (IL, DL)
+    - 넓은 문자 (wcwidth), BEL 감지, OSC 스킵
+    - xterm 호환 API: `getLine()`, `translateToString()`, `write()`, `reset()`, `resize()`
+  - `src/components/Terminal.tsx` 수정:
+    - `promptTerm: XTerm` → `ansiBuffer: AnsiBuffer` (PoolEntry 타입 변경)
+    - offscreen DOM 요소 생성/제거 완전 제거
+    - `resolveFg`/`resolveBg`: xterm cell getter API → StyledCell 직접 접근
+    - `renderInputImpl`: xterm buffer 순회 → AnsiBuffer 직접 접근
+    - `promptPrefix` 변수: 스크롤백 없는 AnsiBuffer에서 원래 프롬프트 비교용
+    - 모든 `promptTerm.write()` → `ansiBuffer.write()` 교체
+    - 모든 `promptTerm.buffer.active` 접근 → `ansiBuffer.cursorX/cursorY` 직접 접근
+
+### 변경 전후 비교
+```
+이전: PTY → promptTerm.write() → xterm 버퍼 셀 추출 → HTML 변환 → DOM
+이후: PTY → ansiBuffer.write() → StyledCell 직접 접근 → HTML 변환 → DOM
+```
+- xterm.js는 **메인 출력 + alt-screen 전용**으로 유지
+- promptTerm (left:-9999px 숨긴 xterm) **완전 제거**
+
+### 빌드 검증
+- `npx tsc --noEmit` ✅
+- `npx vite build` ✅
+
+## 2026-04-04 — 입력 패널 제거 + 스마트 GUI 기능
+
+### 개요
+하단 커스텀 입력 패널의 제어가 너무 복잡하여 (pendingEnter, continuation, replay, PS2 감지 등) 완전 제거.
+원래 터미널처럼 xterm에서 모든 입출력을 직접 처리하되, 자동완성 드롭다운 UI는 유지.
+터미널에 GUI를 접목한 스마트 기능 3가지 추가.
+
+### 아키텍처 변경: Dual-Write
+```
+이전: PTY → isAtPrompt ? ansiBuffer(입력패널) : xterm(메인) + Enter시 replay
+이후: PTY → 항상 xterm + isAtPrompt시 ansiBuffer에도 dual-write (shadow buffer)
+```
+- **xterm**: 모든 입출력을 직접 처리 (원래 터미널 동작 그대로)
+- **ansiBuffer**: shadow buffer로만 사용 — Tab 완성 감지용
+- **replay 메커니즘 완전 제거**: `promptRawData`, `commitRunningMode()`, Enter→timer→PS2 감지 등
+
+### 제거된 것들 (~400줄 감소)
+- **상태 변수**: `savedPromptHtml`, `pendingEnter`, `pendingCmd`, `enterCursorY`, `enterLineSnapshot`, `enterSwitchTimer`, `isContinuation`, `continuationHtml`
+- **함수**: `commitRunningMode()` (replay 로직), `renderInputImpl()` (285줄 HTML 렌더링), `renderInput()` (debounce 래퍼), `readInputFromBuffer()` (부분 유지)
+- **로직**: Enter→pendingEnter→100ms timer→PS2/running 판별, Ctrl+C replay, `inputPanelElRef`, `promptRawData` 축적
+- **JSX**: `inputPanelRef` div (하단 입력 패널 전체)
+- **Pool entry 필드**: `inputPanelElRef`, `renderInput`
+
+### 자동완성 드롭다운 유지
+- `detectCompletions()`: `renderInputImpl`에서 completionItems 추출 로직만 분리한 독립 함수
+- `scheduleDetectCompletions()`: 50ms debounce로 PTY 데이터 수신 시 호출
+- 드롭다운 위치: xterm 컨테이너 하단 absolute overlay (bottom: 0)
+- 기존 gap 분석 로직, mouse click 선택, shimmer 로딩 — 모두 유지
+
+### 스마트 GUI 기능 1: 커맨드 블록 마크
+- 명령 실행 완료 시 xterm에 시각적 수평선 마커 표시
+- `term.registerMarker()` + `term.registerDecoration()` API 사용
+- OSC 7 수신 (running→prompt 전환) 시 마크 생성
+- CSS `.command-mark`: border-top + 우측 타임스탬프 (HH:MM)
+
+### 스마트 GUI 기능 2: 프로세스 실행 타이머
+- 명령 실행 중 경과 시간을 xterm 우상단에 badge 표시
+- Enter → isAtPrompt=false 시 `startProcessTimer()` (1초 인터벌)
+- OSC 7 수신 시 `stopProcessTimer()` — 최종 시간 표시 후 3초 fade out
+- DOM 직접 업데이트 (React state 아님)
+- CSS `.process-timer`: absolute top-right, monospace, 반투명 배경
+
+### 스마트 GUI 기능 3: 클릭 가능한 파일 경로
+- `term.registerLinkProvider()` 커스텀 링크 프로바이더
+- 패턴 매칭: 절대 경로 `/...`, 상대 경로 `./...` `../...`, 에러 위치 `file.ts:10:5`
+- hover: underline 표시
+- 클릭: `@tauri-apps/plugin-opener`로 OS 기본 앱에서 열기
+
+### CSS 변경 (`src/App.css`)
+- 제거: `.input-cursor`, `@keyframes input-cursor-blink`
+- 추가: `.command-mark` (수평선 + 타임스탬프), `.process-timer` (경과 시간 badge)
+
+### JSX 변경
+```
+이전: flex column → containerRef + relative wrapper(dropdown + inputPanel)
+이후: absolute inset → containerRef (full) + dropdown overlay (bottom:0) — 입력 패널 없음
+```
+
+### 변경 파일
+| 파일 | 변경 |
+|------|------|
+| `src/components/Terminal.tsx` | 대폭 리팩토링: 입력패널 제거, dual-write, detectCompletions, 스마트 기능 3개 |
+| `src/App.css` | input-cursor 제거, command-mark + process-timer 추가 |
+
+### 빌드 검증
+- `npx tsc --noEmit` ✅
+- `npx vite build` ✅
+
+## 2026-04-04 — 전통 터미널 레이아웃 + Edge Case 수정
+
+### Warp 스타일 → 전통 터미널
+- 초기 `\n` × (rows-1) 패딩 제거 → 프롬프트가 상단부터 시작
+- Clear screen 재패딩 로직 제거 → `term.write(data)` 한 줄로 단순화
+
+### Edge Case 리뷰 및 수정
+
+#### 1. Tab 완성 더블 디스플레이 (Critical)
+- **문제**: Dual-write 구조로 셸 자동완성 목록이 xterm과 드롭다운 양쪽에 표시됨
+- **수정**: `detectCompletions()` 에서 ANSI escape 시퀀스를 xterm에 직접 write하여 완성 행을 지움
+  - `\x1b7` (DECSC) → 각 완성 행에 `\x1b[{row};1H\x1b[2K` (CUP + EL) → `\x1b8` (DECRC)
+  - 드롭다운을 완성 영역 위치에 opaque backdrop 으로 배치 (`top` + `background` 동적 설정)
+  - ansiBuffer↔xterm 행 매핑: `rowOffset = buf.cursorY - ansiBuffer.cursorY`
+
+#### 2. 프로세스 타이머 순간 표시 (UX)
+- **문제**: `cd`, `alias` 등 즉시 완료되는 명령에 "0:00" 타이머가 잠깐 깜빡임
+- **수정**: 500ms 지연 후 타이머 표시. 500ms 이내 완료 시 타이머 숨김
+
+#### 3. 프로세스 타이머 pty-exit 미정지 (Bug)
+- **문제**: 프로세스가 비정상 종료 (OSC 7 없이)하면 타이머가 영원히 실행
+- **수정**: `pty-exit` 이벤트 리스너에서 `stopProcessTimer()` 호출
+
+#### 4. 리사이즈 시 드롭다운 잔류 (Bug)
+- **문제**: 터미널 리사이즈 시 `ansiBuffer.resize()` → `reset()` 되지만 드롭다운은 그대로
+- **수정**: ResizeObserver 콜백에서 드롭다운 숨김 처리
+
+#### 5. 드롭다운 스타일 잔류 (Bug)
+- **문제**: 동적으로 설정한 `top`, `background` 스타일이 드롭다운 숨김 시 초기화되지 않음
+- **수정**: `hideDropdown()` 헬퍼 함수 추출 — 6곳의 수동 드롭다운 숨김을 통일
+
+#### Edge Case 검토 결과 (문제 없음)
+- **커맨드 블록 마크**: xterm decoration API 자동 관리, `wasRunning` 가드 정상
+- **클릭 가능 파일 경로**: false positive 가능하나 `invoke().catch()` 로 graceful fail
+
+### 빌드 검증
+- `npx tsc --noEmit` ✅
+- `npx vite build` ✅
+
+## 2026-04-04 — Tab 인터셉션 (erase sequence hack 교체)
+
+### 문제
+- 드롭다운 Tab 반복 시 50ms debounce로 드롭다운이 멈춰 보임
+- 드롭다운 표시 전 셸 완성 목록이 xterm에 잠깐 깜빡임 (flash)
+- ANSI erase sequence hack이 xterm의 내부 상태와 충돌할 수 있음
+
+### debounce 제거
+- `scheduleDetectCompletions()` (50ms debounce) 완전 제거
+- `detectCompletions()` 을 `ansiBuffer.write()` 콜백에서 동기 호출
+- xterm.js write batching 활용: 동일 이벤트 루프에서 write → erase → 하나의 렌더 프레임
+
+### Tab 인터셉션 접근
+erase sequence hack을 더 깔끔한 인터셉션 방식으로 교체:
+- **개념**: Tab 완성 중 PTY 출력 → ansiBuffer에만 기록 (xterm skip) → 완성 종료 시 buffer replay
+- **상태 변수**: `tabIntercepting: boolean`, `interceptBuffer: string`
+
+### 인터셉션 진입
+- Tab keydown 시 `tabIntercepting = true`
+- 이후 PTY 출력은 `interceptBuffer`에 축적, `term.write()` 건너뜀
+
+### 인터셉션 종료 (buffer → xterm replay)
+- **비-Tab 키 입력** (keydown handler): 즉시 flush
+- **모든 writePty 호출** (Enter, Ctrl+C, IME input, paste, dropdown click): 함수 진입 시 flush
+- **Single completion** (cursor moved, 100ms timeout): 즉시 flush + 드롭다운 숨김
+- **No response** (200ms timeout): flush + 드롭다운 숨김
+- **OSC 7 수신**: flush first, then process
+- **Alt-screen 진입**: 인터셉션 즉시 해제
+- **Clear screen**: 인터셉션 해제 + buffer 폐기
+
+### 제거된 코드
+- ANSI erase sequence block (`\x1b7` + CUP+EL + `\x1b8`) — `detectCompletions()`에서 완전 제거
+- 드롭다운 동적 `top` + `background` 스타일 (backdrop 불필요 — 완성 행이 xterm에 안 보임)
+- `hideDropdown()` 에서 `top`/`background` 리셋 제거
+- ResizeObserver에서 `top`/`background` 리셋 제거
+
+### 장점
+- Shell completion 행이 **xterm에 절대 도달하지 않음** → 깜빡임/flash 원천 차단
+- xterm 내부 상태 조작 없음 (erase sequence가 xterm cursor/scrollback에 영향 줄 위험 제거)
+- 드롭다운 위치 계산 단순화
+
+### 빌드 검증
+- `npx tsc --noEmit` ✅
+- `npx vite build` ✅
+
+## 2026-04-04 — Terminal.tsx 전면 리라이트
+
+### 동기
+1179줄 단일 파일에 모든 터미널 로직이 담겨 있어 디버깅/유지보수 어려움.
+Tab 자동완성 상태 관리가 5개 boolean/timer 조합으로 복잡하여 반복적 버그 발생.
+
+### 아키텍처 변경
+```
+이전: Terminal.tsx 1파일 1179줄 (거대한 useEffect 클로저)
+이후: 10파일 ~1200줄 (모듈별 관심사 분리)
+```
+
+### 새 파일 구조
+```
+src/lib/terminal/
+  types.ts              공유 타입 (TerminalSession, TerminalCallbacks, OSC regex)
+  xterm-factory.ts      XTerm 인스턴스 생성 팩토리 + config 적용
+  completion-ui.ts      드롭다운 렌더링, 아이템 파싱, ANSI 색상 변환
+  smart-features.ts     ProcessTimer 클래스, CommandMark, FileLinks, SSHDetector
+  tab-completion.ts     TabCompletion 클래스 — 명시적 상태 머신
+  ime-handler.ts        IME 입력 생성, 컴포지션 오버레이, 이벤트 리스너
+  input-router.ts       keydown 디스패치 (Tab → state machine, 나머지 → writePty)
+  pty-router.ts         PTY 출력 라우팅, OSC 파싱, 상태 전이, writePty 생성
+  terminal-session.ts   세션 팩토리 — 모든 모듈 조립 + dispose
+
+src/components/
+  Terminal.tsx           React 래퍼 + sessionPool 관리 + focus/config effects
+```
+
+### 핵심 개선: Tab 완성 상태 머신
+```
+이전: tabIntercepting, pendingTabTimer, hadCompletionsSinceTab,
+      awaitingCompletionResponse, autoTabRetries (5개 독립 변수)
+이후: TabState union type (IDLE | WAIT_FIRST | WAIT_SECOND | ACTIVE | DISPLAY_ALL)
+```
+
+**전이 규칙**:
+- `IDLE` → Tab → `WAIT_FIRST` (100ms 타이머)
+- `WAIT_FIRST` → 커서이동 → `IDLE` (single complete, buffer→xterm)
+- `WAIT_FIRST` → completions → `ACTIVE` (드롭다운 표시)
+- `WAIT_FIRST` → timeout → `WAIT_SECOND` (2nd Tab)
+- `WAIT_SECOND` → completions → `ACTIVE`
+- `WAIT_SECOND` → BEL+"Display all" → `DISPLAY_ALL` (auto "y")
+- `WAIT_SECOND` → timeout → `IDLE` (no completions, buffer→xterm)
+- `ACTIVE` → Tab → cycle, non-Tab → `IDLE` (discard buffer)
+- 모든 상태 → alt-screen/OSC 7 → `IDLE`
+
+### TerminalSession (공유 상태 중앙 관리)
+- `TerminalSession` 인터페이스에 모든 공유 상태 집중
+- 모듈들은 session 참조를 통해 상태 접근
+- React 콜백 refs는 매 렌더마다 session.callbacks에 동기화
+
+### 보존된 기능 (16개)
+PTY 통신, XTerm 렌더링, AnsiBuffer dual-write, Tab 자동완성 드롭다운,
+Auto-repeat Tab, Tab interception, IME 한글 입력, 프로세스 타이머,
+커맨드 블록 마크, 클릭 가능 파일 경로, SSH 감지, Alt-screen 감지,
+OSC 7 CWD, OSC 0/2 타이틀, Pool 시스템, SearchBar 통합
+
+### 변경 없는 파일
+- `src/lib/ansi-parser.ts` (AnsiBuffer)
+- `src/lib/terminal-utils.ts` (mapKeyToSequence, wcwidth)
+- `src/lib/config.ts` (AppConfig)
+- `src/lib/ssh.ts` (parseSSHCommand)
+- `src/components/SearchBar.tsx`
+- `src/App.css`
+- `src/App.tsx` (disposeTerm/clearTerm import 경로 동일)
+
+### 빌드 검증
+- `npx tsc --noEmit` ✅
+- `npx vite build` ✅
+
+## 2026-04-04 — 드롭다운 완전 제거
+
+### 변경 내용
+- Tab 자동완성 드롭다운 UI/로직 전체 제거
+- 삭제: `tab-completion.ts`, `completion-ui.ts`
+- 단순화: `types.ts`, `input-router.ts`, `pty-router.ts`, `terminal-session.ts`, `Terminal.tsx`
+- CSS 제거: `.completion-scroll`, `.completion-item`, `.completion-loading`, `@keyframes completion-pulse`
+- 번들 크기: 712KB → 703KB
+
+## 2026-04-05 — 디렉토리 히스토리 + Frecency 순위
+
+### 개요
+기존 수동 디렉토리 북마크에 자동 방문 히스토리 추가.
+OSC 7 CWD 변경 감지 → frecency 순위 매김 → 사이드바에 3개 뷰 표시.
+zoxide/autojump 영감.
+
+### 새 파일
+- **`src/lib/dir-history.ts`**: DirVisit 데이터 모델 + localStorage CRUD
+  - `DirVisit` (path, visitCount, lastVisited)
+  - `computeFrecency()`: `visitCount × 1/(1 + hoursSince/6)` — 최근 6시간 가중치 높음
+  - `recordDirVisit()`: 방문 기록 추가/갱신, 최대 500개 유지
+  - `getFrecent()` / `getRecent()`: 정렬된 리스트 반환
+  - `formatRelativeTime()`: "방금" / "3시간 전" 등 상대 시간 표시 (ko/en)
+
+### 수정 파일
+| 파일 | 변경 |
+|------|------|
+| `src/lib/locales/ko.ts` | 5키 추가 (dirs.pinned, dirs.frecent, dirs.recent, dirs.visits, sidebar.empty.dirHistory) |
+| `src/lib/locales/en.ts` | 5키 추가 |
+| `src/App.tsx` | dirVisits 상태 + onCwdChange에서 recordDirVisit 호출 + Sidebar에 전달 |
+| `src/components/Sidebar.tsx` | DirBookmarksPanel 3-view 개편 (Pinned/Frecent/Recent) |
+
+### UI
+```
+┌─────────────────────────┐
+│ [+ Bookmark Current Dir]│
+├─────────────────────────┤
+│ [고정] [자주] [최근]     │  ← 3개 뷰 토글
+├─────────────────────────┤
+│ ★ ~/Projects/tellmenal  │  ← 북마크된 항목 (★)
+│   42회 · 방금            │
+│ ~/Projects/other-proj    │
+│   15회 · 3시간 전        │
+└─────────────────────────┘
+```
+
+### 빌드 검증
+- `npx tsc --noEmit` ✅
+- `npx vite build` ✅
+
+## 2026-04-05 — 커맨드 섹션 3-view 개편
+
+### 개요
+사이드바 "히스토리" 탭을 "커맨드"로 리브랜딩.
+디렉토리 섹션과 동일한 3-view 패턴 (고정/자주/최근) 적용.
+
+### 변경 내용
+
+#### PinnedCommand 데이터 모델 (`src/lib/history.ts`)
+- `PinnedCommand` 인터페이스 (id, command, createdAt)
+- localStorage CRUD: `loadPinnedCommands`, `savePinnedCommands`, `addPinnedCommand`, `removePinnedCommand`
+
+#### i18n 키 변경
+- `sidebar.history` → `sidebar.commands` (커맨드)
+- `sidebar.empty.history` → `sidebar.empty.commands` (실행한 명령어 없음)
+- 추가: `sidebar.empty.pinnedCommands`, `commands.pinned`, `commands.frecent`, `commands.recent`
+- 기존 `history.*` 키 → `commands.*` 키로 리네이밍
+
+#### App.tsx
+- `pinnedCommands` 상태 + `handlePinCommand`/`handleUnpinCommand` 핸들러
+- Sidebar에 props 전달
+
+#### Sidebar.tsx — CommandsPanel
+- 3-view 토글: 고정(Pinned) / 자주(Frecent) / 최근(Recent)
+- **고정**: 사용자가 수동으로 고정한 명령어 (PinnedCommand[])
+- **자주**: getTopCommands() — 실행 횟수 순 (CommandCount[])
+- **최근**: 최근 실행 순 히스토리 (HistoryEntry[])
+- 자주/최근 뷰에서 📌 버튼으로 고정, 고정 뷰에서 해제 가능
+- ★ 표시: 이미 고정된 명령어 식별
+
+### 수정 파일
+| 파일 | 변경 |
+|------|------|
+| `src/lib/history.ts` | PinnedCommand 모델 + CRUD |
+| `src/lib/locales/ko.ts` | history→commands 키 리네이밍 + 추가 |
+| `src/lib/locales/en.ts` | history→commands 키 리네이밍 + 추가 |
+| `src/components/CommandSearch.tsx` | searchPlaceholder 키 변경 |
+| `src/App.tsx` | pinnedCommands 상태 + 핸들러 |
+| `src/components/Sidebar.tsx` | HistoryPanel → CommandsPanel 3-view |
+
+### 빌드 검증
+- `npx tsc --noEmit` ✅
+- `npx vite build` ✅
+
+## 2026-04-05 — 11개 신규 기능 일괄 구현
+
+4개 Phase에 걸쳐 11개 기능 전부 구현 완료.
+
+### Phase 1: 독립 기능 4개
+
+#### ① 장시간 명령 알림 (S)
+- 명령이 5초+ 걸리면 완료 시 macOS 네이티브 노티피케이션
+- `tauri-plugin-notification` 추가 (Rust + Frontend)
+- `document.hidden` 체크 — 앱 비활성 시에만 발동
+- `ProcessTimer.stop()` 확장: duration > 5s && hidden → `sendNotification()`
+- i18n: `notification.commandCompleted`, `notification.finishedIn`
+
+#### ② 커맨드 팔레트 (M)
+- Cmd+Shift+P → 모든 액션 + 최근 명령어 + SSH 연결 퍼지 검색
+- `src/components/CommandPalette.tsx` 신규
+- `DEFAULT_KEYBINDINGS` 인덱싱 + 히스토리 20개 + SSH 연결
+- ↑↓ + Enter + Esc 키보드 조작
+- i18n: `kb.commandPalette`, `palette.actions`, `palette.recentCommands`, `palette.placeholder`
+
+#### ③ Git 상태 (M)
+- CWD 변경 시 git branch + dirty 상태를 패널 헤더에 표시
+- `src-tauri/src/git.rs` 신규: `git status --porcelain -b` 파싱
+- `GitStatus` 인터페이스, 5초 캐시, pending 방지
+- 색상: green(clean), yellow(dirty), red(detached)
+- i18n: `git.clean`, `git.modified`, `git.staged`
+
+#### ④ 스니펫 (M)
+- `{{변수}}` 치환 가능한 멀티라인 명령어 템플릿
+- `src/lib/snippets.ts`: Snippet 모델 + localStorage CRUD + `extractVariables()` + `expandTemplate()`
+- `src/components/SnippetDialog.tsx`: 생성/편집 모달 + 변수 채우기 UI
+- Sidebar CommandsPanel에 4번째 "스니펫" 뷰 추가
+- i18n: `snippets.title/new/name/template/variables/paste/empty`
+
+### Phase 2: 셸 통합
+
+#### ⑤ Exit Code 표시 (M)
+- OSC 133;D 셸 통합 프로토콜로 exit code 감지
+- 커맨드 블록 마크에 성공(녹색)/실패(빨강) + exit code 배지
+- `.command-mark-success`, `.command-mark-error` CSS
+- 설정에 셸 통합 토글 + .zshrc 안내문
+- i18n: `settings.shellIntegration`, `settings.shellIntegrationHelp`
+
+#### ⑥ Fish-style Ghost Text 자동제안 (L)
+- 프롬프트에서 타이핑 시 히스토리 기반 회색 ghost text 표시
+- `src/lib/terminal/ghost-suggest.ts` 신규: `GhostSuggestion` 클래스
+- → 키로 수락 (나머지 텍스트 PTY 전송)
+- CSS overlay: `.ghost-suggestion` (position:absolute, opacity:0.4)
+- 최소 2자 입력 후 매칭 시작, isAtPrompt=true일 때만 동작
+
+### Phase 3: 설정 & SSH 확장
+
+#### ⑦ 프로필 (M)
+- 셸 종류, 환경변수, 시작 디렉토리를 묶은 네임드 프리셋
+- Rust: `pty_spawn`에 `shell`, `env` 파라미터 추가
+- `src/lib/profiles.ts`: Profile 모델 + localStorage CRUD
+- SettingsModal: "프로필" 탭 (CRUD UI)
+- TabBar: + 버튼 드롭다운으로 프로필 선택
+- i18n: `settings.nav.profiles`, `profile.*`, `tabbar.*`
+
+#### ⑧ SSH 터널 UI (L)
+- SSH 사이드바에서 포트 포워딩 관리
+- `src-tauri/src/tunnel.rs` 신규: `TunnelState`, `ssh -N -L` 프로세스 관리
+- Tauri 커맨드: `tunnel_start`, `tunnel_stop`, `tunnel_list`
+- Sidebar TunnelPanel: 추가/시작/중지/삭제, 상태 인디케이터
+- i18n: `ssh.tunnels/addTunnel/localPort/remoteHost/remotePort/tunnelActive/tunnelStopped/stopTunnel/startTunnel/tunnelEmpty`
+
+### Phase 4: 대형 기능 MVP
+
+#### ⑨ SFTP 패널 MVP (L)
+- SSH 연결을 통한 원격 디렉토리 탐색 (조회 전용)
+- `src-tauri/src/remote_fs.rs` 신규: `remote_ls()` — ssh + `ls -la` 파싱
+- Sidebar SFTPPanel: 연결 선택, 디렉토리 트리, 네비게이션
+- i18n: `sftp.title/empty/loading/error/parentDir`
+
+#### ⑩ 인라인 이미지 MVP (L)
+- iTerm2 OSC 1337 이미지 프로토콜 지원
+- `src/lib/terminal/image-handler.ts` 신규: OSC 1337 파싱 + xterm decoration 렌더
+- `pty-router.ts`: OSC 1337 감지 → image-handler 라우팅
+- MIME 자동 감지 (JPEG/PNG/GIF/WebP), 최대 80% 폭 + 300px 높이
+
+#### ⑪ AI 통합 (L)
+- 자연어 → 명령어 생성, 에러 설명
+- `src/lib/ai.ts` 신규: Anthropic Messages API 클라이언트, config localStorage
+- `src/components/AIPanel.tsx` 신규: 플로팅 채팅 패널 (400x420)
+  - API 키/모델 설정, 메시지 표시, 코드 블록 "삽입" 버튼
+- Cmd+Shift+A 토글, 터미널 컨텍스트(CWD, 최근 명령어) 전달
+- i18n: `ai.title/placeholder/insert/apiKey/model`, `kb.toggleAI`
+
+### 키바인딩 추가
+| 단축키 | 기능 |
+|--------|------|
+| Cmd+Shift+P | 커맨드 팔레트 |
+| Cmd+Shift+A | AI 패널 토글 |
+
+### 새 파일 요약
+| 파일 | 기능 |
+|------|------|
+| `src/components/CommandPalette.tsx` | 커맨드 팔레트 |
+| `src-tauri/src/git.rs` | Git 상태 |
+| `src/lib/snippets.ts` | 스니펫 모델 |
+| `src/components/SnippetDialog.tsx` | 스니펫 다이얼로그 |
+| `src/lib/terminal/ghost-suggest.ts` | Ghost Text |
+| `src/lib/profiles.ts` | 프로필 모델 |
+| `src-tauri/src/tunnel.rs` | SSH 터널 |
+| `src-tauri/src/remote_fs.rs` | SFTP MVP |
+| `src/lib/terminal/image-handler.ts` | 인라인 이미지 |
+| `src/lib/ai.ts` | AI API 호출 |
+| `src/components/AIPanel.tsx` | AI 패널 UI |
+
+### Rust 의존성 추가
+- `tauri-plugin-notification = "2"` (알림)
+
+### 빌드 검증
+- `npx tsc --noEmit` ✅
+- `npx vite build` ✅ (756KB)
+- `cargo check` ✅

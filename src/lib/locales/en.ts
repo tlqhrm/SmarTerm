@@ -45,6 +45,10 @@ export const en = {
 
   // ── Terminal ──────────────────────────────────────────────────
   "terminal.processExited": "[Process exited]",
+  "terminal.copy": "Copy",
+  "terminal.paste": "Paste",
+  "terminal.selectAll": "Select All",
+  "terminal.clear": "Clear",
 
   // ── Tab ───────────────────────────────────────────────────────
   "tab.defaultTitle": "Tab {n}",
@@ -68,11 +72,16 @@ export const en = {
 
   // ── Sidebar ────────────────────────────────────────────────────
   "sidebar.ssh": "SSH",
-  "sidebar.bookmarks": "Bookmarks",
-  "sidebar.history": "History",
+  "sidebar.bookmarks": "Workspace",
+  "sidebar.dirs": "Dirs",
+  "sidebar.commands": "Commands",
   "sidebar.empty.ssh": "No SSH connections saved",
-  "sidebar.empty.bookmarks": "No bookmarks saved",
-  "sidebar.empty.history": "No command history",
+  "sidebar.empty.bookmarks": "No workspaces saved",
+  "sidebar.empty.dirs": "No directory bookmarks",
+  "sidebar.empty.commands": "No command history",
+  "sidebar.empty.pinnedCommands": "No pinned commands",
+  "dirBookmark.addCurrent": "Bookmark Current Dir",
+  "dirBookmark.alreadyBookmarked": "Already bookmarked",
   "kb.toggleSidebar": "Toggle Sidebar",
 
   // ── SSH ────────────────────────────────────────────────────────
@@ -86,6 +95,25 @@ export const en = {
   "ssh.connect": "Connect",
   "ssh.delete": "Delete",
   "ssh.lastConnected": "Last: {time}",
+  "ssh.add": "Add Connection",
+  "ssh.host": "Host",
+  "ssh.port": "Port",
+  "ssh.username": "Username",
+  "ssh.identity": "Identity File",
+  "ssh.selectKeyDir": "Select Key Directory",
+  "ssh.noKeys": "No keys found in this directory",
+  "ssh.newGroup": "+ New Group",
+  "ssh.newGroupName": "Group name",
+  "ssh.test": "Test",
+  "ssh.testing": "Testing...",
+  "ssh.testOk": "Connection successful",
+  "ssh.testFail": "Connection failed",
+  "ssh.savePassword": "Save password to Keychain",
+  "ssh.passwordSaved": "\u{1F512} Password saved",
+  "ssh.autoLogin": "Auto-login",
+  "ssh.authPassword": "Password",
+  "ssh.authKey": "Key File",
+  "ssh.password": "Password",
 
   // ── Bookmarks ──────────────────────────────────────────────────
   "bookmark.saveTitle": "Save Session Bookmark",
@@ -101,10 +129,90 @@ export const en = {
   "kb.clearTerminal": "Clear Terminal",
   "kb.commandSearch": "Command Search",
 
-  // ── History ──────────────────────────────────────────────────────
-  "history.recent": "Recent",
-  "history.top": "Top",
-  "history.clear": "Clear History",
-  "history.lastUsed": "Last: {time}",
-  "history.searchPlaceholder": "Search commands\u2026",
+  // ── Commands ──────────────────────────────────────────────────────
+  "commands.pinned": "Pinned",
+  "commands.frecent": "Frecent",
+  "commands.recent": "Recent",
+  "commands.clear": "Clear History",
+  "commands.lastUsed": "Last: {time}",
+  "commands.count": "{n}x",
+  "commands.searchPlaceholder": "Search commands\u2026",
+
+  // ── Dir History ──────────────────────────────────────────────────
+  "dirs.pinned": "Pinned",
+  "dirs.frecent": "Frecent",
+  "dirs.recent": "Recent",
+  "dirs.visits": "{n}x",
+  "sidebar.empty.dirHistory": "No directory history",
+
+  // ── Notification ────────────────────────────────────────────────
+  "notification.commandCompleted": "Command completed",
+  "notification.finishedIn": "Finished in {time}",
+
+  // ── Command Palette ─────────────────────────────────────────────
+  "kb.commandPalette": "Command Palette",
+  "palette.actions": "Actions",
+  "palette.recentCommands": "Recent Commands",
+  "palette.placeholder": "Type a command\u2026",
+
+  // ── Git Status ──────────────────────────────────────────────────
+  "git.clean": "clean",
+  "git.modified": "{n} modified",
+  "git.staged": "{n} staged",
+
+  // ── Snippets ────────────────────────────────────────────────────
+  "snippets.title": "Snippets",
+  "snippets.new": "New Snippet",
+  "snippets.name": "Snippet Name",
+  "snippets.template": "Template",
+  "snippets.variables": "Variables",
+  "snippets.paste": "Paste",
+  "snippets.empty": "No snippets saved",
+
+  // ── Shell Integration ─────────────────────────────────────────
+  "settings.shellIntegration": "Shell Integration",
+  "settings.shellIntegrationHelp": "Add to .zshrc: precmd() { print -Pn \"\\e]133;D;$?\\a\" }",
+
+  // ── Profiles ──────────────────────────────────────────────────
+  "settings.nav.profiles": "Profiles",
+  "profile.new": "New Profile",
+  "profile.name": "Profile Name",
+  "profile.shell": "Shell",
+  "profile.cwd": "Working Directory",
+  "profile.env": "Environment Variables",
+  "profile.delete": "Delete",
+  "profile.default": "Default",
+  "profile.save": "Save",
+  "profile.empty": "No profiles configured",
+  "tabbar.newTabWithProfile": "New Tab with Profile",
+  "tabbar.defaultShell": "Default Shell",
+
+  // ── SSH Tunnels ───────────────────────────────────────────────
+  "ssh.tunnels": "Tunnels",
+  "ssh.addTunnel": "Add Tunnel",
+  "ssh.localPort": "Local Port",
+  "ssh.remoteHost": "Remote Host",
+  "ssh.remotePort": "Remote Port",
+  "ssh.tunnelActive": "Active",
+  "ssh.tunnelStopped": "Stopped",
+  "ssh.stopTunnel": "Stop",
+  "ssh.startTunnel": "Start",
+  "ssh.tunnelEmpty": "No tunnels configured",
+  "ssh.tunnelPassword": "Password",
+  "ssh.tunnelPasswordHint": "Leave empty for key auth",
+
+  // ── SFTP ──────────────────────────────────────────────────────
+  "sftp.title": "Remote Files",
+  "sftp.empty": "Select a connection to browse",
+  "sftp.loading": "Loading\u2026",
+  "sftp.error": "Connection failed",
+  "sftp.parentDir": "Parent Directory",
+
+  // ── AI ───────────────────────────────────────────────────────
+  "ai.title": "AI Assistant",
+  "ai.placeholder": "Ask anything\u2026",
+  "ai.insert": "Insert",
+  "ai.apiKey": "API Key",
+  "ai.model": "Model",
+  "kb.toggleAI": "Toggle AI",
 } as const;

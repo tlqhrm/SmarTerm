@@ -4,17 +4,25 @@ import { listen } from "@tauri-apps/api/event";
 import { useAppConfig, type AppConfig, type TerminalColors, DEFAULT_FONT, DEFAULT_LOCALE, getUsedFonts, addUsedFont } from "../lib/config";
 import { type ThemeName, themes } from "../lib/theme";
 import { useI18n, type Locale, type MessageKey, resolveLocale } from "../lib/i18n";
+import {
+  type Profile,
+  loadProfiles,
+  saveProfiles,
+  generateProfileId,
+} from "../lib/profiles";
 
 interface SettingsModalProps {
   onClose: () => void;
+  onProfilesChange?: (profiles: Profile[]) => void;
 }
 
-type SettingsSection = "appearance" | "font" | "general";
+type SettingsSection = "appearance" | "font" | "general" | "profiles";
 
 const NAV_ITEMS: { id: SettingsSection; icon: string; key: MessageKey }[] = [
   { id: "appearance", icon: "◑", key: "settings.nav.appearance" },
   { id: "font", icon: "A", key: "settings.nav.font" },
   { id: "general", icon: "⚙", key: "settings.nav.general" },
+  { id: "profiles", icon: "⊞", key: "settings.nav.profiles" },
 ];
 
 const THEME_KEYS: { name: ThemeName; key: "settings.themeMocha" | "settings.themeMacchiato" | "settings.themeFrappe" | "settings.themeLatte" }[] = [
@@ -30,13 +38,14 @@ const LOCALE_OPTIONS: { value: Locale; label: string | null }[] = [
   { value: "ko", label: "한국어" },
 ];
 
-export default function SettingsModal({ onClose }: SettingsModalProps) {
+export default function SettingsModal({ onClose, onProfilesChange }: SettingsModalProps) {
   const { config, palette, setConfig } = useAppConfig();
   const { t } = useI18n();
   const [section, setSection] = useState<SettingsSection>("appearance");
   const [draft, setDraft] = useState<AppConfig>({ ...config, font: { ...config.font } });
   const [systemFonts, setSystemFonts] = useState<string[]>([]);
   const [fontsLoading, setFontsLoading] = useState(true);
+  const [profiles, setProfiles] = useState<Profile[]>(loadProfiles);
 
   useEffect(() => {
     // Try cached list first (non-blocking)
@@ -168,6 +177,18 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
           )}
           {section === "general" && (
             <GeneralSection draft={draft} setDraft={setDraft} palette={palette} onReset={resetGeneral} t={t} />
+          )}
+          {section === "profiles" && (
+            <ProfilesSection
+              profiles={profiles}
+              palette={palette}
+              t={t}
+              onChange={(updated) => {
+                setProfiles(updated);
+                saveProfiles(updated);
+                onProfilesChange?.(updated);
+              }}
+            />
           )}
         </div>
 
@@ -894,6 +915,353 @@ function ColorRow({
         {value.toUpperCase()}
       </span>
     </div>
+  );
+}
+
+// ── Section: Profiles ──────────────────────────────────────────
+
+function ProfilesSection({ profiles, palette, t, onChange }: {
+  profiles: Profile[];
+  palette: PaletteType;
+  t: (key: MessageKey, params?: Record<string, string | number>) => string;
+  onChange: (profiles: Profile[]) => void;
+}) {
+  const [editing, setEditing] = useState<Profile | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [draftShell, setDraftShell] = useState("");
+  const [draftCwd, setDraftCwd] = useState("");
+  const [draftEnv, setDraftEnv] = useState("");
+
+  const startNew = () => {
+    setEditing({ id: "", name: "", createdAt: 0 });
+    setDraftName("");
+    setDraftShell("");
+    setDraftCwd("");
+    setDraftEnv("");
+  };
+
+  const startEdit = (p: Profile) => {
+    setEditing(p);
+    setDraftName(p.name);
+    setDraftShell(p.shell || "");
+    setDraftCwd(p.cwd || "");
+    setDraftEnv(
+      p.env ? Object.entries(p.env).map(([k, v]) => `${k}=${v}`).join("\n") : "",
+    );
+  };
+
+  const saveProfile = () => {
+    if (!draftName.trim()) return;
+    const env: Record<string, string> = {};
+    for (const line of draftEnv.split("\n")) {
+      const eq = line.indexOf("=");
+      if (eq > 0) {
+        env[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+      }
+    }
+    const hasEnv = Object.keys(env).length > 0;
+
+    if (editing && editing.id) {
+      // Update existing
+      const updated = profiles.map((p) =>
+        p.id === editing.id
+          ? {
+              ...p,
+              name: draftName.trim(),
+              ...(draftShell.trim() ? { shell: draftShell.trim() } : { shell: undefined }),
+              ...(draftCwd.trim() ? { cwd: draftCwd.trim() } : { cwd: undefined }),
+              env: hasEnv ? env : undefined,
+            }
+          : p,
+      );
+      onChange(updated);
+    } else {
+      // Create new
+      const newProfile: Profile = {
+        id: generateProfileId(),
+        name: draftName.trim(),
+        ...(draftShell.trim() && { shell: draftShell.trim() }),
+        ...(draftCwd.trim() && { cwd: draftCwd.trim() }),
+        ...(hasEnv && { env }),
+        createdAt: Date.now(),
+      };
+      onChange([...profiles, newProfile]);
+    }
+    setEditing(null);
+  };
+
+  const deleteProfile = (id: string) => {
+    onChange(profiles.filter((p) => p.id !== id));
+    if (editing?.id === id) setEditing(null);
+  };
+
+  const toggleDefault = (id: string) => {
+    onChange(
+      profiles.map((p) => ({
+        ...p,
+        isDefault: p.id === id ? !p.isDefault : false,
+      })),
+    );
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: "100%",
+    padding: "7px 10px",
+    borderRadius: 5,
+    border: `1px solid ${palette.surface1}`,
+    background: palette.mantle,
+    color: palette.text,
+    fontSize: 12,
+    outline: "none",
+    boxSizing: "border-box",
+  };
+
+  return (
+    <>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+        <SectionTitle style={{ marginBottom: 0 }}>{t("settings.nav.profiles")}</SectionTitle>
+        <button
+          onClick={startNew}
+          style={{
+            padding: "5px 12px",
+            borderRadius: 5,
+            border: `1px solid ${palette.surface1}`,
+            background: palette.surface0,
+            color: palette.text,
+            fontSize: 11,
+            cursor: "pointer",
+          }}
+        >
+          + {t("profile.new")}
+        </button>
+      </div>
+
+      {/* Profile list */}
+      {profiles.length === 0 && !editing && (
+        <div style={{ padding: 20, textAlign: "center", fontSize: 12, color: palette.subtext0 }}>
+          {t("profile.empty")}
+        </div>
+      )}
+
+      {profiles.map((p) => (
+        <div
+          key={p.id}
+          style={{
+            padding: "10px 12px",
+            borderRadius: 6,
+            border: `1px solid ${editing?.id === p.id ? palette.blue : palette.surface1}`,
+            background: palette.surface0,
+            marginBottom: 6,
+          }}
+        >
+          {editing?.id === p.id ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div>
+                <label style={{ fontSize: 10, color: palette.subtext0, marginBottom: 2, display: "block" }}>
+                  {t("profile.name")}
+                </label>
+                <input value={draftName} onChange={(e) => setDraftName(e.target.value)} style={inputStyle} />
+              </div>
+              <div>
+                <label style={{ fontSize: 10, color: palette.subtext0, marginBottom: 2, display: "block" }}>
+                  {t("profile.shell")}
+                </label>
+                <input
+                  value={draftShell}
+                  onChange={(e) => setDraftShell(e.target.value)}
+                  placeholder="/bin/zsh"
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 10, color: palette.subtext0, marginBottom: 2, display: "block" }}>
+                  {t("profile.cwd")}
+                </label>
+                <input
+                  value={draftCwd}
+                  onChange={(e) => setDraftCwd(e.target.value)}
+                  placeholder="~"
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: 10, color: palette.subtext0, marginBottom: 2, display: "block" }}>
+                  {t("profile.env")}
+                </label>
+                <textarea
+                  value={draftEnv}
+                  onChange={(e) => setDraftEnv(e.target.value)}
+                  placeholder="KEY=value"
+                  rows={3}
+                  style={{ ...inputStyle, resize: "vertical", fontFamily: "monospace" }}
+                />
+              </div>
+              <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                <button
+                  onClick={() => setEditing(null)}
+                  style={{
+                    padding: "5px 12px",
+                    borderRadius: 5,
+                    border: `1px solid ${palette.surface1}`,
+                    background: "transparent",
+                    color: palette.subtext0,
+                    fontSize: 11,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t("settings.cancel")}
+                </button>
+                <button
+                  onClick={saveProfile}
+                  style={{
+                    padding: "5px 12px",
+                    borderRadius: 5,
+                    border: "none",
+                    background: palette.blue,
+                    color: palette.crust,
+                    fontSize: 11,
+                    fontWeight: 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t("profile.save")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span
+                onClick={() => toggleDefault(p.id)}
+                style={{
+                  fontSize: 12,
+                  cursor: "pointer",
+                  color: p.isDefault ? palette.yellow : palette.surface2,
+                }}
+                title={t("profile.default")}
+              >
+                {p.isDefault ? "★" : "☆"}
+              </span>
+              <span style={{ flex: 1, fontSize: 13, color: palette.text, fontWeight: 500 }}>
+                {p.name}
+              </span>
+              {p.shell && (
+                <span style={{ fontSize: 10, color: palette.subtext0, opacity: 0.6 }}>
+                  {p.shell}
+                </span>
+              )}
+              <span
+                onClick={() => startEdit(p)}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = palette.blue; }}
+                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = palette.overlay0; }}
+                style={{ fontSize: 12, color: palette.overlay0, cursor: "pointer", padding: "2px 4px" }}
+              >
+                ✎
+              </span>
+              <span
+                onClick={() => deleteProfile(p.id)}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = palette.red; }}
+                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = palette.overlay0; }}
+                style={{ fontSize: 12, color: palette.overlay0, cursor: "pointer", padding: "2px 4px" }}
+              >
+                ×
+              </span>
+            </div>
+          )}
+        </div>
+      ))}
+
+      {/* New profile form (inline, when editing with empty id) */}
+      {editing && !editing.id && (
+        <div
+          style={{
+            padding: "10px 12px",
+            borderRadius: 6,
+            border: `1px solid ${palette.blue}`,
+            background: palette.surface0,
+            marginBottom: 6,
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div>
+              <label style={{ fontSize: 10, color: palette.subtext0, marginBottom: 2, display: "block" }}>
+                {t("profile.name")}
+              </label>
+              <input
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                autoFocus
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 10, color: palette.subtext0, marginBottom: 2, display: "block" }}>
+                {t("profile.shell")}
+              </label>
+              <input
+                value={draftShell}
+                onChange={(e) => setDraftShell(e.target.value)}
+                placeholder="/bin/zsh"
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 10, color: palette.subtext0, marginBottom: 2, display: "block" }}>
+                {t("profile.cwd")}
+              </label>
+              <input
+                value={draftCwd}
+                onChange={(e) => setDraftCwd(e.target.value)}
+                placeholder="~"
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 10, color: palette.subtext0, marginBottom: 2, display: "block" }}>
+                {t("profile.env")}
+              </label>
+              <textarea
+                value={draftEnv}
+                onChange={(e) => setDraftEnv(e.target.value)}
+                placeholder="KEY=value"
+                rows={3}
+                style={{ ...inputStyle, resize: "vertical", fontFamily: "monospace" }}
+              />
+            </div>
+            <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+              <button
+                onClick={() => setEditing(null)}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: 5,
+                  border: `1px solid ${palette.surface1}`,
+                  background: "transparent",
+                  color: palette.subtext0,
+                  fontSize: 11,
+                  cursor: "pointer",
+                }}
+              >
+                {t("settings.cancel")}
+              </button>
+              <button
+                onClick={saveProfile}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: 5,
+                  border: "none",
+                  background: palette.blue,
+                  color: palette.crust,
+                  fontSize: 11,
+                  fontWeight: 500,
+                  cursor: "pointer",
+                }}
+              >
+                {t("profile.save")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
